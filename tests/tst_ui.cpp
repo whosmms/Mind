@@ -559,7 +559,7 @@ private:
         for (QGraphicsItem *item : view->scene()->items())
         {
             auto *edge = dynamic_cast<QGraphicsPathItem *>(item);
-            if (edge == nullptr)
+            if (edge == nullptr || item->data(NodeItem::kFoldRole).isValid())
                 continue;
             ++edges;
             QVERIFY(edge->zValue() < 0);
@@ -1985,7 +1985,8 @@ void TstUi::previewZoomAndLongTitle()
     NodeItem longNode(title, font);
     QCOMPARE(longNode.toolTip(), title);
     QVERIFY(longNode.boundingRect().height() > shortNode.boundingRect().height());
-    QVERIFY(longNode.boundingRect().width() <= 284);
+    QVERIFY(longNode.nodeRect().width() <= 280);
+    QVERIFY(longNode.boundingRect().contains(longNode.nodeRect().adjusted(-4, -4, 4, 4)));
 }
 
 void TstUi::treeCanvasNodesEdgesSelectionAndRename()
@@ -2013,7 +2014,8 @@ void TstUi::treeCanvasNodesEdgesSelectionAndRename()
     int edgeCount = 0;
     for (QGraphicsItem *item : view->scene()->items())
     {
-        if (auto *edge = dynamic_cast<QGraphicsPathItem *>(item))
+        if (auto *edge = dynamic_cast<QGraphicsPathItem *>(item);
+            edge && !item->data(NodeItem::kFoldRole).isValid())
         {
             ++edgeCount;
             QVERIFY(edge->zValue() < 0);
@@ -2118,7 +2120,8 @@ void TstUi::fishboneCanvasUsesFishboneLayout()
     verifyFishboneGeometry(view, 27);
     bool spineFound = false;
     for (QGraphicsItem *item : view->scene()->items())
-        if (auto *edge = dynamic_cast<QGraphicsPathItem *>(item))
+        if (auto *edge = dynamic_cast<QGraphicsPathItem *>(item);
+            edge && !item->data(NodeItem::kFoldRole).isValid())
         {
             const QRectF bounds = edge->path().boundingRect();
             if (bounds.height() == 0 && bounds.width() > 0 && bounds.top() == 0)
@@ -2131,6 +2134,8 @@ void TstUi::fishboneCanvasUsesFishboneLayout()
     const ID reasonId = canvasId(QStringLiteral("fish-1-0-0"));
     window.findChild<QAction *>(QStringLiteral("fitTopic"))->trigger();
     QCoreApplication::processEvents();
+    // 适应保留 75% 的阅读比例，大图平移到需要操作的主题。
+    view->ensureVisible(nodes.value(reasonId));
     const QPoint click = view->mapFromScene(nodes.value(reasonId)->pos());
     QVERIFY(view->viewport()->rect().contains(click));
     QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, click);

@@ -178,11 +178,22 @@ void MainWindow::placeCanvasTitleEditor()
     if (m_canvasTitleEditor->font() != font)
         m_canvasTitleEditor->setFont(font);
     const auto style = node->nodeStyle();
-    const auto css = QStringLiteral("QPlainTextEdit#canvasTitleEditor "
-                                    "{background:%1;color:%2;border:0;padding:0;margin:0;}")
-                         .arg(style.fill, style.color);
+    auto family = font.family();
+    family.replace('\\', QStringLiteral("\\\\")).replace('"', QStringLiteral("\\\""));
+    family.remove('\n');
+    family.remove('\r');
+    const auto css =
+        QStringLiteral(
+            "QPlainTextEdit#canvasTitleEditor {background:%1;color:%2;"
+            "border:0;padding:0;margin:0;font-family:\"%3\";font-size:%4px;font-weight:%5;}")
+            .arg(style.fill, style.color, family)
+            .arg(font.pixelSize())
+            .arg(int(font.weight()));
     if (m_canvasTitleEditor->styleSheet() != css)
+    {
         m_canvasTitleEditor->setStyleSheet(css);
+        m_canvasTitleEditor->document()->setDefaultFont(font);
+    }
     const auto bounds = m_view->mapFromScene(node->mapToScene(node->textRect())).boundingRect();
     const int height = qMax(bounds.height(), QFontMetrics(font).height() + 3);
     m_canvasTitleEditor->setGeometry(bounds.x() - 1, bounds.center().y() - height / 2,
