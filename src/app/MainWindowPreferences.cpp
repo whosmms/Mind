@@ -63,6 +63,8 @@ void MainWindow::showPreferences()
     auto *form = new QFormLayout(appearance);
     auto *theme = new QComboBox(appearance);
     theme->setObjectName("preferenceTheme");
+    theme->addItem(QStringLiteral("跟随系统"), "system");
+    theme->addItem(QStringLiteral("深色"), "dark");
     theme->addItem(QStringLiteral("春芽绿"), "mint");
     theme->addItem(QStringLiteral("浅紫"), "lavender");
     theme->addItem(QStringLiteral("高对比界面"), "projection");
@@ -112,7 +114,7 @@ void MainWindow::showPreferences()
         "撤销，Ctrl+Y 重做。大纲与画布同步；Ctrl+F "
         "搜索标题、备注和任务。快捷键可在本页修改。\n\n"
         "## 输出与讲解\n\n通过工具菜单导出 PNG、分页 PDF、Markdown 或 "
-        "TXT；图片导出当前可见内容，大纲包含折叠主题。F5 "
+        "TXT；图像可选展开全部分支，大纲包含折叠主题。F5 "
         "编辑讲解路线并播放，左右键切步，空格暂停计时，Esc 返回。\n\n"
         "## AI "
         "与文字稿\n\n进入编辑器后打开“AI创作与密钥设置”。生成前检查来源范围和附加要求，先预览再采用"

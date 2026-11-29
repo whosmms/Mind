@@ -9,7 +9,7 @@ QString reviewStatusForMark(ReviewMark mark) {
     case ReviewMark::Mastered:
         return QStringLiteral("mastered");
     case ReviewMark::Again:
-        return QString();  // 调用方保持原值
+        return QStringLiteral("review");
     }
     return QString();
 }
@@ -50,11 +50,14 @@ std::variant<GradeOutcome, AppError> ReviewSession::grade(ReviewMark mark) {
         return AppError{QStringLiteral("INVALID_ARGUMENT"), QStringLiteral("请先翻面再自评")};
     }
 
-    const ReviewCard card = m_queue.takeFirst();
+    ReviewCard card = m_queue.takeFirst();
     m_revealed = false;
 
     if (mark == ReviewMark::Again) {
-        m_queue.append(card);  // 回队尾，status 不变、不计完成
+        card.status = reviewStatusForMark(mark);
+        card.reviewIntervalDays = 1;
+        card.lastReviewedAt = QDateTime::currentDateTimeUtc();
+        m_queue.append(card);
         return GradeOutcome{card.id, mark};
     }
 

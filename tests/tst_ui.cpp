@@ -42,6 +42,7 @@
 #include "features/ReviewService.h"
 #include "graphics/NodeItem.h"
 #include "services/AppearanceService.h"
+#include "services/MindMapImport.h"
 #include "services/ProjectJson.h"
 #include "ui/AiPanel.h"
 #include "ui/HomePage.h"
@@ -269,6 +270,8 @@ private slots:
     void redoWithEditorFocus_data();
     void redoWithEditorFocus();
     void saveAsDialogRoundTripAndCancel();
+    void foldedXMindCanBeExpandedFromCanvas();
+    void flowBoxSelectsNodes();
     void importExternalMapRoundTrip_data();
     void importExternalMapRoundTrip();
     void svgExportFromEditor();
@@ -306,6 +309,7 @@ private slots:
     void previewZoomAndLongTitle();
     void treeCanvasNodesEdgesSelectionAndRename();
     void treeCanvasHundredNodesRoundTrip();
+    void thousandNodeCanvasReusesGraphics();
     void fishboneCanvasUsesFishboneLayout();
     void fishboneCanvasDeepWideNoOverlap();
     void treeCanvasCollapsedSelectionIsViewOnly();
@@ -1392,12 +1396,12 @@ void TstUi::recoveryOpeningAnotherProjectClearsSnapshotStatus()
     MainWindow window;
     QVERIFY(window.renameRootTo(QStringLiteral("上一工程的未保存主题")));
     QVERIFY(QMetaObject::invokeMethod(&window, "writeRecoverySnapshot"));
-    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("恢复快照")));
+    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("自动备份")));
     const QString another = files.filePath(QStringLiteral("另一工程.lingya"));
     QVERIFY(std::holds_alternative<qint64>(
         FileService::save(another, ProjectFactory::createMindmap(QStringLiteral("另一工程")))));
     QVERIFY(window.openFile(another));
-    QVERIFY(!window.statusBar()->currentMessage().contains(QStringLiteral("恢复快照")));
+    QVERIFY(!window.statusBar()->currentMessage().contains(QStringLiteral("自动备份")));
 }
 
 void TstUi::recoveryProcessCrashEndToEnd()
@@ -4075,9 +4079,11 @@ void TstUi::editorCrossSheetCutImpactKeepsToken()
     const auto before = ProjectJson::toJson(doc->project());
     const qint64 revision = doc->sessionRevision();
     const bool dirty = doc->isModified();
-    QString message;
-    answerDeletion(QStringLiteral("确定"), &message);
     window.findChild<QAction *>("pasteTopic")->trigger();
+    QVERIFY(!QApplication::activeModalWidget());
+    auto *notice = window.findChild<QLabel *>("canvasNotice");
+    QVERIFY(notice);
+    const auto message = notice->text();
     QVERIFY(message.contains(title));
     QVERIFY(message.contains(QStringLiteral("源节点保留")));
     QCOMPARE(ProjectJson::toJson(doc->project()), before);
@@ -4935,7 +4941,7 @@ void TstUi::offlineReviewGradesAndSourceChanges()
                   QVERIFY(scroll->viewport()->rect().intersects(
                       QRect(grade->mapTo(scroll->viewport(), QPoint()), grade->size())));
                   page->findChild<QPushButton *>("reviewAgain")->click();
-                  QCOMPARE(doc->sessionRevision(), revision);
+                  QCOMPARE(doc->sessionRevision(), revision + 1);
                   QVERIFY(!page->isFinished());
                   page->findChild<QPushButton *>("reviewReveal")->click();
                   page->findChild<QPushButton *>("reviewMastered")->click();
@@ -4943,10 +4949,11 @@ void TstUi::offlineReviewGradesAndSourceChanges()
                   QVERIFY(doc->project().cards.first().lastReviewedAt.has_value());
                   QVERIFY(page->isFinished());
               });
-    QCOMPARE(doc->sessionRevision(), revision + 1);
+    QCOMPARE(doc->sessionRevision(), revision + 2);
     commands->undo();
-    QCOMPARE(doc->project().cards.first().status, QStringLiteral("new"));
+    QVERIFY(doc->project().cards.isEmpty());
     commands->redo();
+    QCOMPARE(doc->project().cards.first().status, QStringLiteral("mastered"));
     const ID sheet = doc->project().activeSheetId;
     QVERIFY(std::holds_alternative<bool>(
         TaskCommands(commands, doc).renameNode(sheet, branch, QStringLiteral("源内容有变化"))));

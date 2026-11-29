@@ -1,16 +1,19 @@
 #include "services/AppearanceService.h"
 #include <QFile>
+#include <QGuiApplication>
 #include <QKeySequence>
 #include <QRegularExpression>
 #include <QSet>
 #include <QSettings>
+#include <QStyleHints>
 namespace lingya::AppearanceService
 {
 namespace
 {
 std::optional<AppError> validate(const Preferences &preferences)
 {
-    if (!QStringList{"mint", "lavender", "projection"}.contains(preferences.theme))
+    if (!QStringList{"system", "dark", "mint", "lavender", "projection"}.contains(
+            preferences.theme))
         return AppError{"INVALID_ARGUMENT", QStringLiteral("请选择有效界面配色")};
     QSet<QString> used;
     for (auto it = preferences.shortcuts.cbegin(); it != preferences.shortcuts.cend(); ++it)
@@ -44,7 +47,7 @@ std::optional<AppError> validate(const Preferences &preferences)
 Preferences read(const QSettings &settings)
 {
     Preferences preferences;
-    preferences.theme = settings.value("appearance/theme", "mint").toString();
+    preferences.theme = settings.value("appearance/theme", "system").toString();
     const auto map = settings.value("appearance/shortcuts").toMap();
     for (auto it = map.cbegin(); it != map.cend(); ++it)
         preferences.shortcuts.insert(it.key(), it.value().toString());
@@ -78,13 +81,51 @@ std::variant<bool, AppError> write(const Preferences &preferences)
     QSettings settings;
     return write(settings, preferences);
 }
+QStringList recentColors(const QSettings &settings)
+{
+    static const QRegularExpression valid(QStringLiteral("^#[0-9A-Fa-f]{6}$"));
+    QStringList result;
+    for (auto value : settings.value("appearance/recentColors").toStringList())
+    {
+        value = value.toUpper();
+        if (valid.match(value).hasMatch() && !result.contains(value))
+            result.append(value);
+        if (result.size() == 5)
+            break;
+    }
+    return result;
+}
+void rememberColor(QSettings &settings, const QString &value)
+{
+    static const QRegularExpression valid(QStringLiteral("^#[0-9A-Fa-f]{6}$"));
+    if (!valid.match(value).hasMatch())
+        return;
+    auto history = recentColors(settings);
+    history.removeAll(value.toUpper());
+    history.prepend(value.toUpper());
+    settings.setValue("appearance/recentColors", history.mid(0, 5));
+}
 QString styleSheet(const QString &theme)
 {
     QFile resource(":/lingya/styles/light.qss");
     if (!resource.open(QIODevice::ReadOnly))
         return {};
     QString style = QString::fromUtf8(resource.readAll());
-    if (theme == "lavender")
+    if (theme == "dark" || (theme == "system" && QGuiApplication::instance() &&
+                            QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark))
+    {
+        const QMap<QString, QString> palette{
+            {"#FFFFFF", "#202D2A"}, {"#F6F8F5", "#18221F"}, {"#243A34", "#E5F1EC"},
+            {"#247A62", "#75CFAE"}, {"#DDE6DF", "#495D55"}, {"#DDF2E7", "#324E43"},
+            {"#F0F7F2", "#273D34"}, {"#EDF6F0", "#293C34"}, {"#E8F4EA", "#30483D"},
+            {"#6E8175", "#BDCFC4"}, {"#63766E", "#B6CABE"}, {"#A4B1A9", "#8A9B92"}};
+        for (auto it = palette.cbegin(); it != palette.cend(); ++it)
+            style.replace(it.key(), it.value(), Qt::CaseInsensitive);
+        style +=
+            QStringLiteral("QWidget{selection-background-color:#416C59;selection-color:#F7FFFA;}"
+                           "QPushButton:default{background:#377B61;color:#FFFFFF;}");
+    }
+    else if (theme == "lavender")
     {
         style.replace("#247A62", "#675087")
             .replace("#DDF2E7", "#EDE6F5")

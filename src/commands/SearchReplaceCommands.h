@@ -42,7 +42,8 @@ class SearchReplaceCommands
 
     SearchReplaceCommands(CommandService *commands, const ProjectDocument *document);
     std::variant<Plan, AppError> preview(const QString &query, const QString &replacement,
-                                         const SearchService::Match *selected = nullptr) const;
+                                         const SearchService::Match *selected = nullptr,
+                                         const ID &sheetScope = {}) const;
     std::variant<bool, AppError> apply(const Plan &plan) const;
 
   private:

@@ -31,7 +31,8 @@ struct Topic
     QString title, note, link, sourceId, side, image;
     QStringList tags;
     QVector<Topic> children;
-    bool folded = false;
+    bool folded = false, detached = false;
+    QMap<QString, int> omitted;
 };
 
 struct Connection
@@ -100,6 +101,16 @@ bool parseJsonTopic(const QJsonObject &object, Topic &topic, ParseState &state, 
     {
         return false;
     }
+    for (const auto &entry : {qMakePair("boundaries", QStringLiteral("外框")),
+                              qMakePair("summaries", QStringLiteral("概要")),
+                              qMakePair("markers", QStringLiteral("标记")),
+                              qMakePair("style", QStringLiteral("主题样式")),
+                              qMakePair("styleId", QStringLiteral("主题样式"))})
+    {
+        const auto value = object.value(QLatin1String(entry.first));
+        if (!value.isNull() && !value.isUndefined())
+            topic.omitted[entry.second] += value.isArray() ? value.toArray().size() : 1;
+    }
     topic.title = object.value("title").toString();
     const auto notes = object.value("notes").toObject();
     topic.note = notes.value("plain").toObject().value("content").toString();
@@ -142,6 +153,7 @@ bool parseJsonTopic(const QJsonObject &object, Topic &topic, ParseState &state, 
             {
                 return false;
             }
+            next.detached = QLatin1StringView(type) == QLatin1StringView("detached");
             topic.children.append(std::move(next));
         }
     }
@@ -240,6 +252,8 @@ bool parseXMindTopic(QXmlStreamReader &xml, Topic &topic, ParseState &state, int
     {
         return false;
     }
+    if (!attribute(xml, "style-id").isEmpty())
+        ++topic.omitted[QStringLiteral("主题样式")];
     topic.sourceId = attribute(xml, "id");
     topic.link = attribute(xml, "href");
     const auto branch = attribute(xml, "branch");
@@ -306,8 +320,23 @@ bool parseXMindTopic(QXmlStreamReader &xml, Topic &topic, ParseState &state, int
                     {
                         return false;
                     }
+                    child.detached = type == "detached";
                     topic.children.append(std::move(child));
                 }
+            }
+        }
+        else if (xml.name() == QLatin1StringView("boundaries") ||
+                 xml.name() == QLatin1StringView("summaries") ||
+                 xml.name() == QLatin1StringView("marker-refs"))
+        {
+            const QString kind =
+                xml.name() == QLatin1StringView("boundaries")  ? QStringLiteral("外框")
+                : xml.name() == QLatin1StringView("summaries") ? QStringLiteral("概要")
+                                                               : QStringLiteral("标记");
+            while (xml.readNextStartElement())
+            {
+                ++topic.omitted[kind];
+                xml.skipCurrentElement();
             }
         }
         else
@@ -745,7 +774,7 @@ class EmbeddedImages
 };
 
 bool addTopic(TreeSheet &sheet, const Topic &source, const std::optional<ID> &parent, int order,
-              QHash<QString, ID> &importIds, EmbeddedImages &images)
+              QHash<QString, ID> &importIds, EmbeddedImages &images, Result &report)
 {
     TreeNode node;
     node.id = parent ? newId() : sheet.rootId;
@@ -763,6 +792,13 @@ bool addTopic(TreeSheet &sheet, const Topic &source, const std::optional<ID> &pa
     {
         node.link = link;
     }
+    if (!link.isEmpty() && !node.link)
+        ++report.omitted[QStringLiteral("不支持的链接")];
+    if (source.detached)
+        ++report.converted[QStringLiteral("浮动主题并入所在分支")];
+    for (auto it = source.omitted.cbegin(); it != source.omitted.cend(); ++it)
+        if (it.value())
+            report.omitted[it.key()] += it.value();
     node.collapsed = source.folded;
     node.parentId = parent;
     node.order = order;
@@ -781,6 +817,8 @@ bool addTopic(TreeSheet &sheet, const Topic &source, const std::optional<ID> &pa
     }
     node.contentRevision = 1;
     node.imagePng = images.take(source.image);
+    if (!node.imagePng.isEmpty())
+        ++report.embeddedImages;
     if (!source.sourceId.isEmpty() && !importIds.contains(source.sourceId))
     {
         importIds.insert(source.sourceId, node.id);
@@ -788,7 +826,7 @@ bool addTopic(TreeSheet &sheet, const Topic &source, const std::optional<ID> &pa
     sheet.nodes.insert(node.id, node);
     for (int i = 0; i < source.children.size(); ++i)
     {
-        if (!addTopic(sheet, source.children.at(i), node.id, i, importIds, images))
+        if (!addTopic(sheet, source.children.at(i), node.id, i, importIds, images, report))
         {
             return false;
         }
@@ -813,7 +851,7 @@ std::variant<Result, AppError> assemble(const QVector<Map> &maps, const QString 
         auto sheet = std::get<TreeSheet>(std::get<Sheet>(std::move(created)));
         sheet.layout = source.layout.isEmpty() ? QStringLiteral("bilateral") : source.layout;
         QHash<QString, ID> ids;
-        if (!addTopic(sheet, source.root, std::nullopt, 0, ids, images))
+        if (!addTopic(sheet, source.root, std::nullopt, 0, ids, images, result))
         {
             return AppError{"LIMIT_EXCEEDED", QStringLiteral("主题标题或备注过长，请精简后导入")};
         }
@@ -825,7 +863,10 @@ std::variant<Result, AppError> assemble(const QVector<Map> &maps, const QString 
             {
                 sheet.relations.append(
                     {newId(), from, to, edge.text, "end", sheet.defaultEdgeStyle});
+                ++result.relations;
             }
+            else
+                ++result.omitted[QStringLiteral("无有效端点或标签过长的关系线")];
         }
         if (i == 0)
         {

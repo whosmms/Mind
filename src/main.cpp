@@ -4,6 +4,7 @@
 #include <QFont>
 #include <QIcon>
 #include <QSettings>
+#include <QStyleHints>
 
 #include "ai/AiTypes.h"
 #include "app/MainWindow.h"
@@ -41,6 +42,12 @@ int main(int argc, char* argv[]) {
     app.setStyleSheet(
         lingya::AppearanceService::styleSheet(lingya::AppearanceService::read().theme));
 
+    QObject::connect(app.styleHints(), &QStyleHints::colorSchemeChanged, &app,
+                     [&app]
+                     {
+                         if (lingya::AppearanceService::read().theme == "system")
+                             app.setStyleSheet(lingya::AppearanceService::styleSheet("system"));
+                     });
     lingya::MainWindow window;
     // 支持“打开方式/命令行”传入.lingya路径（如资源管理器双击工程文件）：
     // 用QCoreApplication::arguments()取宽字符命令行，正确处理中文路径（原设计§8路径中文必测）

@@ -302,24 +302,29 @@ void MainWindow::buildOfflineActions(QMenu *viewMenu)
     m_taskTable->setSelectionMode(QAbstractItemView::SingleSelection);
     m_taskTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_taskTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    m_taskTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     layout->addWidget(m_taskTable);
     auto *filterActions = new QHBoxLayout;
     auto *showAll = new QPushButton(QStringLiteral("显示全部任务"), panel);
+    m_showAllTasks = showAll;
     showAll->setObjectName("showAllGanttTasks");
     showAll->setEnabled(false);
     showAll->setToolTip(QStringLiteral("临时显示被筛选隐藏的所选任务，不修改工作表筛选。"));
     filterActions->addWidget(showAll);
     auto *restoreFilter = new QPushButton(QStringLiteral("恢复工作表筛选"), panel);
+    m_restoreTaskFilter = restoreFilter;
     restoreFilter->setObjectName("restoreGanttFilter");
     restoreFilter->setEnabled(false);
     restoreFilter->setToolTip(QStringLiteral("结束临时全量显示，恢复当前工作表筛选。"));
     filterActions->addWidget(restoreFilter);
     layout->addLayout(filterActions);
     auto *edit = new QPushButton(QStringLiteral("编辑任务"), panel);
+    m_editTaskButton = edit;
     edit->setObjectName("editTask");
     edit->setToolTip(QStringLiteral("编辑任务名称、日期、进度、负责人和里程碑。"));
     filterActions->addWidget(edit);
     auto *locate = new QPushButton(QStringLiteral("定位主题"), panel);
+    m_locateTask = locate;
     locate->setObjectName("locateTaskSource");
     locate->setToolTip(QStringLiteral("打开所选任务关联的工作表并定位来源主题。"));
     locate->setEnabled(false);
@@ -499,7 +504,7 @@ void MainWindow::refreshOfflineViews()
     if (!found)
     {
         m_selectedTaskId.clear();
-        if (auto *locate = findChild<QPushButton *>("locateTaskSource"))
+        if (auto *locate = m_locateTask.data())
             locate->setEnabled(false);
     }
     else
@@ -554,7 +559,7 @@ void MainWindow::selectTask(ID taskId, bool locateSource)
             m_taskTable->clearSelection();
             m_taskTable->setCurrentIndex({});
         }
-        if (auto *locate = findChild<QPushButton *>("locateTaskSource"))
+        if (auto *locate = m_locateTask.data())
             locate->setEnabled(false);
         if (auto *gantt = qobject_cast<GanttView *>(m_ganttPage))
             gantt->scene()->clearSelection();
@@ -568,7 +573,7 @@ void MainWindow::selectTask(ID taskId, bool locateSource)
         if (task.id != taskId)
             continue;
         m_selectedTaskId = taskId;
-        if (auto *locate = findChild<QPushButton *>("locateTaskSource"))
+        if (auto *locate = m_locateTask.data())
             locate->setEnabled(task.source.has_value());
         {
             const QSignalBlocker blocker(m_taskTable->selectionModel());
@@ -811,7 +816,7 @@ void MainWindow::manageReviewCards(ID cardId, std::optional<ReviewScope> scope)
     list->setObjectName("reviewCards");
     list->setMinimumHeight(112);
     auto *notice = new QLabel(QStringLiteral("来源变化需先更新或保留自定义；来源缺失可转独立卡片。"
-                                             "每个操作立即写入，可在主窗口撤回。"),
+                                             "卡片编辑可撤销，练习评分单独保存。"),
                               &dialog);
     notice->setWordWrap(true);
     auto *page = new ReviewPage(&dialog);

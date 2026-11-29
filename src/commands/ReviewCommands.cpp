@@ -36,27 +36,9 @@ std::variant<bool, AppError> ReviewCommands::gradeCard(const ID& cardId, ReviewM
     {
         return notFound(cardId);
     }
-    // Again：只回到队尾，不写status也不写时间；不入历史，避免自评撤销栈被空操作塞满
     const QString status = reviewStatusForMark(mark);
-    if (status.isEmpty()) {
-        return true;
-    }
-    const QDateTime reviewedAt = QDateTime::currentDateTimeUtc();
-    const int interval = ReviewService::nextIntervalDays(*existing, mark);
-    return m_commands->applyEdit(QStringLiteral("复习自评"),
-                                 [cardId, status, reviewedAt, interval](Project &project)
-                                 {
-                                     for (ReviewCard &card : project.cards)
-                                     {
-                                         if (card.id == cardId)
-                                         {
-                                             card.status = status;
-                                             card.lastReviewedAt = reviewedAt;
-                                             card.reviewIntervalDays = interval;
-                                             return;
-                                         }
-                                     }
-                                 });
+    return m_commands->recordReview(cardId, status, QDateTime::currentDateTimeUtc(),
+                                    ReviewService::nextIntervalDays(*existing, mark));
 }
 
 std::variant<ID, AppError> ReviewCommands::addCard(const ID& sheetId, const ID& nodeId) {

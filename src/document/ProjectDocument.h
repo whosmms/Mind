@@ -40,13 +40,21 @@ signals:
     void changed(qint64 sessionRevision);
 
 private:
-    friend class SnapshotCommand;
-    // 仅由SnapshotCommand（undo/redo）与replaceProject使用：替换内容并递增会话修订
-    void applySnapshot(Project next);
+  friend class CommandService;
+  friend class SnapshotCommand;
+  struct StudyProgress
+  {
+      QString status;
+      QDateTime reviewedAt;
+      int intervalDays;
+  };
+  QHash<ID, StudyProgress> m_studyProgress;
+  // 仅由SnapshotCommand（undo/redo）与replaceProject使用：替换内容并递增会话修订
+  void applySnapshot(Project next);
 
-    Project m_project;
-    qint64 m_sessionRevision = 0;
-    bool m_dirty = false;
+  Project m_project;
+  qint64 m_sessionRevision = 0;
+  bool m_dirty = false;
 };
 
 }  // namespace lingya

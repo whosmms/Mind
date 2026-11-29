@@ -2,7 +2,19 @@
 #include <algorithm>
 namespace lingya::SearchService
 {
-Results find(const Project &project, const QString &input, int limit)
+bool taskInScope(const Project &project, const Task &task, const ID &scope)
+{
+    if (scope.isEmpty())
+        return true;
+    for (const auto &sheet : project.sheets)
+        if (const auto *gantt = std::get_if<GanttSheet>(&sheet); gantt && gantt->id == scope)
+            return task.source ? (!gantt->filter.sourceSheetId ||
+                                  task.source->sheetId == *gantt->filter.sourceSheetId)
+                               : gantt->filter.includeStandalone;
+    return task.source && task.source->sheetId == scope;
+}
+
+Results find(const Project &project, const QString &input, int limit, const ID &sheetScope)
 {
     Results result;
     const QString query = input.trimmed();
@@ -10,6 +22,8 @@ Results find(const Project &project, const QString &input, int limit)
         return result;
     const auto add = [&](const ID &sheetId, const BaseNode &node, const QString &context)
     {
+        if (!sheetScope.isEmpty() && sheetScope != sheetId)
+            return;
         const bool titleMatch = node.title.contains(query, Qt::CaseInsensitive);
         const int noteIndex = node.note.indexOf(query, 0, Qt::CaseInsensitive);
         if (!titleMatch && noteIndex < 0)
@@ -32,7 +46,8 @@ Results find(const Project &project, const QString &input, int limit)
                 add(flow->id, node, flow->name);
     }
     for (const auto &task : project.tasks)
-        if (task.title.contains(query, Qt::CaseInsensitive))
+        if (taskInScope(project, task, sheetScope) &&
+            task.title.contains(query, Qt::CaseInsensitive))
         {
             ++result.total;
             if (result.matches.size() < limit)

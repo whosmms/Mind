@@ -7,12 +7,14 @@ namespace lingya::AppearanceService
 {
 struct Preferences
 {
-    QString theme = "mint";
+    QString theme = "system";
     QMap<QString, QString> shortcuts;
 };
 Preferences read(const QSettings &settings);
 Preferences read();
 std::variant<bool, AppError> write(QSettings &settings, const Preferences &preferences);
 std::variant<bool, AppError> write(const Preferences &preferences);
+QStringList recentColors(const QSettings &settings);
+void rememberColor(QSettings &settings, const QString &value);
 QString styleSheet(const QString &theme);
 } // namespace lingya::AppearanceService

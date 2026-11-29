@@ -18,7 +18,7 @@ void TstAppearance::defaultsAndRoundTrip()
     QTemporaryDir dir;
     QSettings settings(dir.filePath("偏好.ini"), QSettings::IniFormat);
     auto p = AppearanceService::read(settings);
-    QCOMPARE(p.theme, "mint");
+    QCOMPARE(p.theme, "system");
     QVERIFY(p.shortcuts.isEmpty());
     p.theme = "lavender";
     p.shortcuts.insert("newProject", "Ctrl+Alt+N");
@@ -28,6 +28,13 @@ void TstAppearance::defaultsAndRoundTrip()
     const auto loaded = AppearanceService::read(reopened);
     QCOMPARE(loaded.theme, p.theme);
     QCOMPARE(loaded.shortcuts, p.shortcuts);
+    AppearanceService::rememberColor(settings, "#ab84c3");
+    AppearanceService::rememberColor(settings, "#FFFFFF");
+    AppearanceService::rememberColor(settings, "#AB84C3");
+    AppearanceService::rememberColor(settings, "bad");
+    settings.sync();
+    reopened.sync();
+    QCOMPARE(AppearanceService::recentColors(reopened), QStringList({"#AB84C3", "#FFFFFF"}));
 }
 void TstAppearance::rejectsDuplicateAndTypingKeys()
 {
@@ -49,7 +56,7 @@ void TstAppearance::restoresUnknownSettings()
     QTemporaryDir dir;
     QSettings settings(dir.filePath("prefs.ini"), QSettings::IniFormat);
     settings.setValue("appearance/theme", "unknown");
-    QCOMPARE(AppearanceService::read(settings).theme, "mint");
+    QCOMPARE(AppearanceService::read(settings).theme, "system");
 }
 void TstAppearance::stylesUseBundledResource()
 {
@@ -60,6 +67,8 @@ void TstAppearance::stylesUseBundledResource()
                lavender = AppearanceService::styleSheet("lavender"),
                projection = AppearanceService::styleSheet("projection");
     QVERIFY(!mint.isEmpty());
+    QVERIFY(AppearanceService::styleSheet("dark").contains("#18221F"));
+    QVERIFY(AppearanceService::styleSheet("dark") != mint);
     QVERIFY(mint.contains("#247A62"));
     QVERIFY(lavender.contains("#675087"));
     QVERIFY(!lavender.contains("#247A62"));

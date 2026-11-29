@@ -32,9 +32,9 @@ int ReviewService::nextIntervalDays(const ReviewCard &card, ReviewMark mark)
 {
     const int current = intervalDays(card);
     if (mark == ReviewMark::Again)
-        return current;
-    if (current == 0)
         return 1;
+    if (current == 0)
+        return mark == ReviewMark::Mastered ? 3 : 1;
     constexpr std::array<int, 5> intervals{1, 3, 7, 15, Limits::kReviewMaxIntervalDays};
     auto next = std::upper_bound(intervals.begin(), intervals.end(), current);
     if (next == intervals.end())

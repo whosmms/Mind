@@ -1,4 +1,5 @@
 #pragma once
+#include "app/PropertyControls.h"
 #include "domain/Domain.h"
 #include "services/ExportService.h"
 #include "services/FileService.h"
@@ -22,6 +23,8 @@ class QTimer;
 class QTreeWidget;
 class QComboBox;
 class QTableView;
+class QPushButton;
+class QTabWidget;
 class QPlainTextEdit;
 class QRubberBand;
 class QResizeEvent;
@@ -31,6 +34,7 @@ class QVBoxLayout;
 namespace lingya {
 
 // 项目内类型前向声明
+class CanvasMotion;
 class CommandService;
 class NodeItem;
 class ProjectDocument;
@@ -257,6 +261,8 @@ private:
     bool hasVisibleGanttTasks() const;
     void setCanvasZoom(qreal zoom, const std::optional<QPoint> &anchor = std::nullopt);
     void fitCanvas();
+    void toggleBranch(const ID &id);
+    QAction *m_foldAction = nullptr;
     void selectNode(const ID &nodeId);
     void syncCanvasSelection();
     void focusSelectedNode();
@@ -320,6 +326,7 @@ private:
     int m_pageBeforeHome = 0;
     QByteArray m_editorWindowState;
     QList<QPair<QPointer<QAction>, bool>> m_homeActionStates;
+    PropertyControls m_properties;
     ID m_propertySheetId, m_propertyNodeId;
     qint64 m_propertyRevision = -1;
     bool m_updatingInline = false;
@@ -338,6 +345,8 @@ private:
         ID projectId, sheetId, nodeId;
         QString initial;
         std::optional<QPointF> position;
+        ID previewId;
+        std::optional<Sheet> preview;
     };
     std::optional<CanvasTitleEdit> m_canvasTitleEdit;
     QPointer<QPlainTextEdit> m_canvasTitleEditor;
@@ -363,6 +372,12 @@ private:
     };
     std::optional<BranchFocus> m_branchFocus;
     static constexpr int kTreeEdgeParentRole = 0x21C8;
+    NodeItem *canvasItem(const BaseNode &node, const QFont &font, const NodeStyle &style);
+    void discardUnusedNodes(const QSet<ID> &used);
+    QPointer<QPushButton> m_showAllTasks, m_restoreTaskFilter, m_editTaskButton, m_locateTask;
+    QTabWidget *m_ribbonTabs = nullptr;
+    CanvasMotion *m_motion = nullptr;
+    ID m_canvasSheet, m_canvasProject;
     QMap<ID, NodeItem *> m_nodeItems;          // 非拥有指针；图元由m_scene销毁
     QString m_canvasError;
     QStackedWidget* m_centralStack = nullptr;  // 页0思维导图画布 / 页1甘特图（M3）
@@ -382,7 +397,7 @@ private:
     QAction *m_openLinkAction = nullptr;
     QTimer* m_recoveryTimer = nullptr;     // 30秒恢复快照定时器（仅脏文档生效）
     QString m_recoveryRoot;                // 恢复快照根目录（测试可注入）
-    QString m_recoveryNote;                // 状态栏恢复快照备注（最近写入时间/失败）
+    std::optional<QDateTime> m_lastBackupAt;      // 无值为尚未备份，无效时间表示写盘失败
     RecoveryDialog* m_recoveryDialog = nullptr;   // 启动预览对话框（同一时刻至多一个）
     QString m_sessionRoot;                  // 会话根目录（账号库+users/；测试可注入）
     OnlineAuthService *m_onlineAuth = nullptr;

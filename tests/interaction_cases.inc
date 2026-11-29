@@ -938,19 +938,10 @@ void TstUi::historyCopyNeverOverwritesExistingFiles()
     QVERIFY(doc->project().id != id);
     const auto &oldTree = std::get<TreeSheet>(doc->project().sheets.front());
     QCOMPARE(oldTree.nodes.value(oldTree.rootId).title, QStringLiteral("第一版内容"));
-    bool warned = false;
-    QTimer::singleShot(0, &window,
-                       [&]
-                       {
-                           if (auto *box =
-                                   qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
-                           {
-                               warned = box->text().contains(QStringLiteral("文件名已存在"));
-                               box->accept();
-                           }
-                       });
     QVERIFY(!window.saveProjectTo(original));
-    QVERIFY(warned);
+    auto *notice = window.findChild<QLabel *>("canvasNotice");
+    QVERIFY(notice && notice->text().contains(QStringLiteral("文件名已存在")));
+    QVERIFY(!QApplication::activeModalWidget());
     QCOMPARE(ProjectJson::toJson(std::get<Project>(FileService::load(original))), latest);
     QVERIFY(window.saveProjectTo(clone));
     QCOMPARE(std::get<Project>(FileService::load(clone)).id, doc->project().id);
@@ -992,6 +983,28 @@ void TstUi::canvasKeyboardAndGestures()
     captureEfficiency(window, QStringLiteral("01-画布原地编辑"), "LINGYA_H058_CAPTURE_DIR");
     QTest::keyClick(editor, Qt::Key_Escape);
     QTest::keyClick(view, Qt::Key_Tab);
+    QCOMPARE(doc->sessionRevision(), initial);
+    QPlainTextEdit *pending = nullptr;
+    for (auto *draft : view->findChildren<QPlainTextEdit *>("canvasTitleEditor"))
+        if (draft->isVisible())
+            pending = draft;
+    QVERIFY(pending);
+    const auto visible = canvasNodes(view);
+    QCOMPARE(visible.size(), sheet.nodes.size() + 1);
+    ID provisional;
+    for (auto it = visible.cbegin(); it != visible.cend(); ++it)
+        if (!sheet.nodes.contains(it.key()))
+            provisional = it.key();
+    QVERIFY(!provisional.isEmpty());
+    const qreal originalWidth = visible[provisional]->nodeRect().width();
+    pending->setPlainText(QStringLiteral("用户输入的长标题会自动撑开节点，文字在主题内居中显示。"));
+    auto *draftNode = canvasNodes(view).value(provisional);
+    QVERIFY(draftNode && draftNode->nodeRect().width() > originalWidth);
+    const auto box =
+        view->mapFromScene(draftNode->mapToScene(draftNode->textRect())).boundingRect();
+    QVERIFY((box.center() - pending->geometry().center()).manhattanLength() <= 3);
+    QCOMPARE(pending->font().pixelSize(),
+             qRound(draftNode->titleFont().pixelSize() * view->transform().m11()));
     QCOMPARE(doc->sessionRevision(), initial);
     answerCanvasTitle(window, QStringLiteral("取消的子主题"), false);
     QCOMPARE(doc->sessionRevision(), initial);
@@ -1859,7 +1872,12 @@ void TstUi::namedColorsAndCustomPicker()
                         }
                     });
                 QCOMPARE(dialog->objectName(), QString("customStyleColorDialog"));
-                QVERIFY(dialog->findChildren<QLineEdit *>().isEmpty());
+                auto *hex = dialog->findChild<QLineEdit *>("customStyleHex");
+                QVERIFY(hex);
+                hex->setFocus();
+                hex->selectAll();
+                QTest::keyClicks(hex, "#112233");
+                QCOMPARE(dialog->findChild<QSlider *>("customStyleRed")->value(), 17);
                 dialog->findChild<QSlider *>("customStyleRed")->setValue(123);
                 dialog->findChild<QSlider *>("customStyleGreen")->setValue(89);
                 dialog->findChild<QSlider *>("customStyleBlue")->setValue(207);

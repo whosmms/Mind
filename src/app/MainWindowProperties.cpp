@@ -5,6 +5,7 @@
 #include "document/ProjectDocument.h"
 #include "domain/NodeShapes.h"
 #include "graphics/NodeItem.h"
+#include "services/AppearanceService.h"
 #include <QAbstractItemView>
 #include <QAction>
 #include <QApplication>
@@ -23,9 +24,11 @@
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScopedValueRollback>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QStackedWidget>
@@ -76,7 +79,8 @@ QIcon colorSwatch(const QColor &color)
 
 QColor chooseColor(QWidget *parent, const QColor &initial)
 {
-    static QList<QColor> recent;
+    QSettings preferenceStore;
+    const auto recent = AppearanceService::recentColors(preferenceStore);
     QDialog dialog(parent);
     dialog.setObjectName("customStyleColorDialog");
     dialog.setWindowTitle(QStringLiteral("自定义颜色"));
@@ -85,6 +89,11 @@ QColor chooseColor(QWidget *parent, const QColor &initial)
     auto *sample = new QLabel(&dialog);
     sample->setAccessibleName(QStringLiteral("颜色预览"));
     layout->addRow(QStringLiteral("预览"), sample);
+    auto *hex = new QLineEdit(&dialog);
+    hex->setObjectName("customStyleHex");
+    hex->setPlaceholderText("#RRGGBB");
+    hex->setMaxLength(7);
+    layout->addRow(QStringLiteral("十六进制"), hex);
     std::array<QSlider *, 3> sliders{};
     const std::array names{"customStyleRed", "customStyleGreen", "customStyleBlue"};
     const std::array labels{QStringLiteral("红色"), QStringLiteral("绿色"), QStringLiteral("蓝色")};
@@ -101,8 +110,9 @@ QColor chooseColor(QWidget *parent, const QColor &initial)
     }
     const auto color = [sliders]
     { return QColor(sliders[0]->value(), sliders[1]->value(), sliders[2]->value()); };
-    const auto preview = [sample, color]
+    const auto preview = [sample, color, hex]
     {
+        hex->setText(color().name().toUpper());
         QPixmap block(146, 36);
         block.fill(color());
         sample->setPixmap(block);
@@ -115,8 +125,9 @@ QColor chooseColor(QWidget *parent, const QColor &initial)
     {
         auto *row = new QHBoxLayout;
         row->setContentsMargins(0, 0, 0, 0);
-        for (const auto &value : recent)
+        for (const auto &stored : recent)
         {
+            const QColor value(stored);
             auto *swatch = new QToolButton(&dialog);
             swatch->setIcon(colorSwatch(value));
             swatch->setToolTip(colorName(value.name()));
@@ -137,16 +148,32 @@ QColor chooseColor(QWidget *parent, const QColor &initial)
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("选用颜色"));
     buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    QObject::connect(hex, &QLineEdit::textChanged, &dialog,
+                     [buttons](const QString &s)
+                     {
+                         buttons->button(QDialogButtonBox::Ok)
+                             ->setEnabled(
+                                 QRegularExpression("^#[0-9a-fA-F]{6}$").match(s).hasMatch());
+                     });
+    QObject::connect(hex, &QLineEdit::textEdited, &dialog,
+                     [sliders, preview](const QString &s)
+                     {
+                         if (s.size() != 7 || !s.startsWith('#') || !QColor::isValidColorName(s))
+                             return;
+                         const QColor value(s);
+                         const QSignalBlocker r(sliders[0]), g(sliders[1]), b(sliders[2]);
+                         sliders[0]->setValue(value.red());
+                         sliders[1]->setValue(value.green());
+                         sliders[2]->setValue(value.blue());
+                         preview();
+                     });
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     layout->addRow(buttons);
     if (dialog.exec() != QDialog::Accepted)
         return QColor{};
     const QColor chosen = color();
-    recent.removeAll(chosen);
-    recent.prepend(chosen);
-    if (recent.size() > 5)
-        recent.removeLast();
+    AppearanceService::rememberColor(preferenceStore, chosen.name());
     return chosen;
 }
 } // namespace
@@ -353,18 +380,22 @@ const BaseNode *noteTarget(const Project &project, const QPair<ID, ID> &target)
 void MainWindow::buildInlineStyle(QVBoxLayout *layout)
 {
     auto *box = formContainer(layout, "inlineStyleControls");
+    m_properties.stylePanel = box;
     auto *column = new QVBoxLayout(box);
     column->setContentsMargins(0, 0, 0, 8);
     auto *form = new QFormLayout;
     form->setObjectName("inlineStyleForm");
+    m_properties.form = form;
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     auto *shape = new QComboBox(box);
     shape->setObjectName("inlineShape");
+    m_properties.shape = shape;
     shape->addItem(QStringLiteral("继承工作表"));
     StyleChoices::addShapes(shape);
     form->addRow(QStringLiteral("边框形状"), shape);
     auto *flowType = new QToolButton(box);
     flowType->setObjectName("inlineFlowType");
+    m_properties.flowType = flowType;
     flowType->setDefaultAction(findChild<QAction *>("editFlowNode"));
     flowType->setToolButtonStyle(Qt::ToolButtonTextOnly);
     form->addRow(QStringLiteral("节点类型"), flowType);
@@ -377,9 +408,9 @@ void MainWindow::buildInlineStyle(QVBoxLayout *layout)
         form->addRow(label, combo);
         return combo;
     };
-    auto *fill = color("inlineFill", QStringLiteral("填充"));
-    color("inlineTextColor", QStringLiteral("文字"));
-    color("inlineBorderColor", QStringLiteral("边框"));
+    auto *fill = m_properties.fill = color("inlineFill", QStringLiteral("填充"));
+    m_properties.textColor = color("inlineTextColor", QStringLiteral("文字"));
+    m_properties.borderColor = color("inlineBorderColor", QStringLiteral("边框"));
     auto *palette = new QHBoxLayout;
     palette->setSpacing(5);
     constexpr int kQuickColors = 6;
@@ -397,32 +428,38 @@ void MainWindow::buildInlineStyle(QVBoxLayout *layout)
     column->addLayout(palette);
     auto *family = new QLineEdit(box);
     family->setObjectName("inlineFontFamily");
+    m_properties.family = family;
     family->setPlaceholderText(QStringLiteral("系统字体"));
     form->addRow(QStringLiteral("字体"), family);
     auto *inherit = new QCheckBox(QStringLiteral("使用工作表字体"), box);
     inherit->setObjectName("inlineInheritFont");
+    m_properties.inherit = inherit;
     connect(inherit, &QCheckBox::toggled, family,
             [family](bool value) { family->setEnabled(!value); });
     form->addRow(QString(), inherit);
     auto *size = new QComboBox(box);
     size->setObjectName("inlineFontSize");
+    m_properties.size = size;
     size->addItem(QStringLiteral("继承工作表"));
     for (int value = 12; value <= 32; ++value)
         size->addItem(QString::number(value), value);
     form->addRow(QStringLiteral("字号"), size);
     auto *bold = new QCheckBox(QStringLiteral("加粗"), box);
     bold->setObjectName("inlineBold");
+    m_properties.bold = bold;
     bold->setTristate(true);
     form->addRow(QStringLiteral("字重"), bold);
     auto *width = new QDoubleSpinBox(box);
     width->setObjectName("inlineBorderWidth");
+    m_properties.width = width;
     width->setRange(0, 20);
     width->setDecimals(2);
     width->setSingleStep(0.1);
     width->setSpecialValueText(QStringLiteral("继承工作表"));
     form->addRow(QStringLiteral("边宽"), width);
     column->addLayout(form);
-    column->addWidget(errorLabel(box, "inlineStyleError"));
+    m_properties.styleError = errorLabel(box, "inlineStyleError");
+    column->addWidget(m_properties.styleError);
     auto *guard = new PropertyWheelGuard(box);
     const auto apply = [this]
     {
@@ -449,11 +486,13 @@ void MainWindow::buildInlineStyle(QVBoxLayout *layout)
 void MainWindow::buildInlineIcons(QVBoxLayout *layout)
 {
     auto *box = formContainer(layout, "inlineIconControls");
+    m_properties.iconPanel = box;
     auto *column = new QVBoxLayout(box);
     column->setContentsMargins(0, 0, 0, 8);
     column->addWidget(new QLabel(QStringLiteral("主题图标"), box));
     auto *group = new QButtonGroup(box);
     group->setObjectName("inlineIconGroup");
+    m_properties.group = group;
     group->setExclusive(true);
     const QStringList ids{QString(), "idea", "star", "check"};
     const QStringList names{QStringLiteral("无图标"), QStringLiteral("灵感"),
@@ -468,22 +507,26 @@ void MainWindow::buildInlineIcons(QVBoxLayout *layout)
         button->setIconSize(QSize(28, 28));
         button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         button->setCheckable(true);
+        m_properties.icons.insert(ids.at(i), button);
         group->addButton(button);
         column->addWidget(button);
         connect(button, &QToolButton::clicked, this,
                 [this, id = ids.at(i)] { applyInlineIcon(id); });
     }
-    column->addWidget(errorLabel(box, "inlineIconError"));
+    m_properties.iconError = errorLabel(box, "inlineIconError");
+    column->addWidget(m_properties.iconError);
 }
 
 void MainWindow::buildInlineNotes(QVBoxLayout *layout)
 {
     auto *box = formContainer(layout, "inlineNoteControls");
+    m_properties.notePanel = box;
     auto *column = new QVBoxLayout(box);
     column->setContentsMargins(0, 0, 0, 8);
     column->addWidget(new QLabel(QStringLiteral("备注"), box));
     auto *note = new QPlainTextEdit(box);
     note->setObjectName("inlineNote");
+    m_properties.note = note;
     note->setPlaceholderText(QStringLiteral("为主题补充说明…"));
     note->setMinimumHeight(120);
     note->setMaximumHeight(220);
@@ -491,9 +534,11 @@ void MainWindow::buildInlineNotes(QVBoxLayout *layout)
     column->addWidget(new QLabel(QStringLiteral("链接"), box));
     auto *link = new QLineEdit(box);
     link->setObjectName("inlineLink");
+    m_properties.link = link;
     link->setPlaceholderText(QStringLiteral("https://…"));
     column->addWidget(link);
-    column->addWidget(errorLabel(box, "inlineNoteError"));
+    m_properties.noteError = errorLabel(box, "inlineNoteError");
+    column->addWidget(m_properties.noteError);
     connect(note, &QPlainTextEdit::textChanged, this, &MainWindow::rememberInlineNotes);
     connect(link, &QLineEdit::textChanged, this, &MainWindow::rememberInlineNotes);
     m_notesFocusConnection = connect(qApp, &QApplication::focusChanged, this,
@@ -539,16 +584,16 @@ void MainWindow::updateInlineProperties()
         queueInlineNotes();
     }
     const QScopedValueRollback<bool> updating(m_updatingInline, true);
-    for (const char *name : {"inlineStyleControls", "inlineIconControls", "inlineNoteControls"})
-        if (auto *box = findChild<QWidget *>(name))
+    for (auto *box : {m_properties.stylePanel, m_properties.iconPanel, m_properties.notePanel})
+        if (box)
             box->setEnabled(node != nullptr);
-    auto *form = findChild<QFormLayout *>("inlineStyleForm");
+    auto *form = m_properties.form;
     if (!form)
     {
         return;
     }
     const bool flow = activeFlowSheet() != nullptr;
-    auto *shape = findChild<QComboBox *>("inlineShape");
+    auto *shape = m_properties.shape;
     const bool shapeOptionsChanged = shape->property("flowBorderChoices").toBool() != flow;
     if (shapeOptionsChanged)
     {
@@ -557,7 +602,7 @@ void MainWindow::updateInlineProperties()
         shape->addItem(flow ? QStringLiteral("随节点类型") : QStringLiteral("继承工作表"));
         StyleChoices::addShapes(shape, flow);
     }
-    form->setRowVisible(findChild<QToolButton *>("inlineFlowType"), flow);
+    form->setRowVisible(m_properties.flowType, flow);
     if (!node ||
         (sameNode && m_propertyRevision == m_doc->sessionRevision() && !shapeOptionsChanged))
     {
@@ -578,54 +623,42 @@ void MainWindow::updateInlineProperties()
     }
     if (!keepStyle)
     {
-        const auto setColor = [this](const char *name, const std::optional<QString> &value)
-        {
-            static_cast<StyleChoices::ColorBox *>(findChild<QComboBox *>(name))
-                ->setColorValue(value);
-        };
-        setColor("inlineFill", m_propertyStyle.fill);
-        setColor("inlineTextColor", m_propertyStyle.color);
-        setColor("inlineBorderColor", m_propertyStyle.borderColor);
-        auto *family = findChild<QLineEdit *>("inlineFontFamily");
+        m_properties.fill->setColorValue(m_propertyStyle.fill);
+        m_properties.textColor->setColorValue(m_propertyStyle.color);
+        m_properties.borderColor->setColorValue(m_propertyStyle.borderColor);
+        auto *family = m_properties.family;
         family->setText(m_propertyStyle.fontFamily.value_or(QString()));
         family->setProperty("initialText", family->text());
-        findChild<QCheckBox *>("inlineInheritFont")
-            ->setChecked(!m_propertyStyle.fontFamily.has_value());
+        m_properties.inherit->setChecked(!m_propertyStyle.fontFamily.has_value());
         family->setEnabled(m_propertyStyle.fontFamily.has_value());
-        auto *size = findChild<QComboBox *>("inlineFontSize");
+        auto *size = m_properties.size;
         size->setCurrentIndex(m_propertyStyle.fontSize ? size->findData(*m_propertyStyle.fontSize)
                                                        : 0);
-        findChild<QCheckBox *>("inlineBold")
-            ->setCheckState(!m_propertyStyle.bold   ? Qt::PartiallyChecked
-                            : *m_propertyStyle.bold ? Qt::Checked
-                                                    : Qt::Unchecked);
-        auto *width = findChild<QDoubleSpinBox *>("inlineBorderWidth");
+        m_properties.bold->setCheckState(!m_propertyStyle.bold   ? Qt::PartiallyChecked
+                                         : *m_propertyStyle.bold ? Qt::Checked
+                                                                 : Qt::Unchecked);
+        auto *width = m_properties.width;
         width->setValue(m_propertyStyle.borderWidth.value_or(0));
         width->setProperty("initialValue", width->value());
-        findChild<QLabel *>("inlineStyleError")->clear();
+        m_properties.styleError->clear();
     }
     if (!keepNotes)
     {
         const auto draft = m_inlineNotesDrafts.value({sheetId, m_selectedNodeId});
-        findChild<QPlainTextEdit *>("inlineNote")
-            ->setPlainText(draft.note.value_or(m_propertyInitial.note));
-        findChild<QLineEdit *>("inlineLink")
-            ->setText(draft.link.value_or(m_propertyInitial.link.value_or(QString())));
-        findChild<QLabel *>("inlineNoteError")->setText(draft.error);
+        m_properties.note->setPlainText(draft.note.value_or(m_propertyInitial.note));
+        m_properties.link->setText(draft.link.value_or(m_propertyInitial.link.value_or(QString())));
+        m_properties.noteError->setText(draft.error);
     }
     const QString icon = m_propertyInitial.iconId.value_or(QString());
-    auto *group = findChild<QButtonGroup *>("inlineIconGroup");
+    auto *group = m_properties.group;
     group->setExclusive(false);
-    for (const QString id :
-         {QString(), QStringLiteral("idea"), QStringLiteral("star"), QStringLiteral("check")})
-        if (auto *button = findChild<QToolButton *>(QStringLiteral("inlineIcon_") +
-                                                    (id.isEmpty() ? QStringLiteral("none") : id)))
-        {
-            const QSignalBlocker blocker(button);
-            button->setChecked(icon == id);
-        }
+    for (auto it = m_properties.icons.cbegin(); it != m_properties.icons.cend(); ++it)
+    {
+        const QSignalBlocker blocker(it.value());
+        it.value()->setChecked(icon == it.key());
+    }
     group->setExclusive(true);
-    findChild<QLabel *>("inlineIconError")->clear();
+    m_properties.iconError->clear();
 }
 
 void MainWindow::applyInlineStyle(bool reset)
@@ -639,29 +672,24 @@ void MainWindow::applyInlineStyle(bool reset)
     if (!reset)
     {
         style = m_propertyStyle;
-        const auto shape = findChild<QComboBox *>("inlineShape")->currentData().toString();
+        const auto shape = m_properties.shape->currentData().toString();
         style.shape = shape.isEmpty() ? std::nullopt : std::optional<QString>(shape);
-        const auto color = [this](const char *name)
-        {
-            return static_cast<StyleChoices::ColorBox *>(findChild<QComboBox *>(name))
-                ->colorValue();
-        };
-        style.fill = color("inlineFill");
-        style.color = color("inlineTextColor");
-        style.borderColor = color("inlineBorderColor");
-        auto *family = findChild<QLineEdit *>("inlineFontFamily");
-        if (findChild<QCheckBox *>("inlineInheritFont")->isChecked())
+        style.fill = m_properties.fill->colorValue();
+        style.color = m_properties.textColor->colorValue();
+        style.borderColor = m_properties.borderColor->colorValue();
+        auto *family = m_properties.family;
+        if (m_properties.inherit->isChecked())
             style.fontFamily.reset();
         else if (family->text() != family->property("initialText").toString())
             style.fontFamily = family->text().trimmed();
-        auto *size = findChild<QComboBox *>("inlineFontSize");
+        auto *size = m_properties.size;
         style.fontSize = size->currentIndex() == 0
                              ? std::nullopt
                              : std::optional<int>(size->currentData().toInt());
-        const auto bold = findChild<QCheckBox *>("inlineBold")->checkState();
+        const auto bold = m_properties.bold->checkState();
         style.bold =
             bold == Qt::PartiallyChecked ? std::nullopt : std::optional<bool>(bold == Qt::Checked);
-        auto *width = findChild<QDoubleSpinBox *>("inlineBorderWidth");
+        auto *width = m_properties.width;
         if (width->value() != width->property("initialValue").toDouble())
             style.borderWidth =
                 width->value() == 0 ? std::nullopt : std::optional<double>(width->value());
@@ -674,12 +702,22 @@ void MainWindow::applyInlineStyle(bool reset)
     }
     const QScopedValueRollback<bool> preserve(m_keepCanvasView, true);
     QMap<ID, NodeStyleOverride> styles{{m_propertyNodeId, style}};
-    if (const auto *tree = activeTreeSheet(); tree && m_multiSelection.size() > 1)
+    if (m_multiSelection.size() > 1)
     {
         for (const auto &id : m_multiSelection)
         {
-            auto node = tree->nodes.constFind(id);
-            if (node == tree->nodes.cend() || id == m_propertyNodeId)
+            const BaseNode *node = nullptr;
+            const auto lookup = [&](const auto *sheet)
+            {
+                if (!sheet)
+                    return;
+                auto found = sheet->nodes.constFind(id);
+                if (found != sheet->nodes.cend())
+                    node = &found.value();
+            };
+            lookup(activeTreeSheet());
+            lookup(activeFlowSheet());
+            if (!node || id == m_propertyNodeId)
                 continue;
             auto other = node->style;
             const auto copyChange = [&](auto field)
@@ -700,9 +738,9 @@ void MainWindow::applyInlineStyle(bool reset)
     }
     const auto result = NodeCommands(m_commands, m_doc).setStyles(m_propertySheetId, styles);
     if (const auto *error = std::get_if<AppError>(&result))
-        findChild<QLabel *>("inlineStyleError")->setText(error->message);
+        m_properties.styleError->setText(error->message);
     else
-        findChild<QLabel *>("inlineStyleError")->clear();
+        m_properties.styleError->clear();
 }
 
 void MainWindow::applyInlineIcon(const QString &id)
@@ -718,9 +756,9 @@ void MainWindow::applyInlineIcon(const QString &id)
     const auto result =
         NodeCommands(m_commands, m_doc).updateNodeMeta(m_propertySheetId, m_propertyNodeId, update);
     if (const auto *error = std::get_if<AppError>(&result))
-        findChild<QLabel *>("inlineIconError")->setText(error->message);
+        m_properties.iconError->setText(error->message);
     else
-        findChild<QLabel *>("inlineIconError")->clear();
+        m_properties.iconError->clear();
 }
 
 void MainWindow::applyInlineNotes()
@@ -738,8 +776,8 @@ void MainWindow::rememberInlineNotes()
         return;
     }
     InlineNotesDraft draft;
-    const QString note = findChild<QPlainTextEdit *>("inlineNote")->toPlainText();
-    const QString link = findChild<QLineEdit *>("inlineLink")->text();
+    const QString note = m_properties.note->toPlainText();
+    const QString link = m_properties.link->text();
     if (note != m_propertyInitial.note)
     {
         draft.note = note;
@@ -757,7 +795,7 @@ void MainWindow::rememberInlineNotes()
     {
         m_inlineNotesDrafts.remove(target);
     }
-    findChild<QLabel *>("inlineNoteError")->clear();
+    m_properties.noteError->clear();
 }
 
 void MainWindow::queueInlineNotes()
@@ -797,7 +835,7 @@ bool MainWindow::commitInlineNotes(const QPair<ID, ID> &target)
         m_inlineNotesDrafts.insert(target, draft);
         if (target == QPair<ID, ID>(m_propertySheetId, m_propertyNodeId))
         {
-            findChild<QLabel *>("inlineNoteError")->setText(error->message);
+            m_properties.noteError->setText(error->message);
         }
         statusBar()->showMessage(QStringLiteral("备注和链接草稿已保留。%1").arg(error->message),
                                  8000);
