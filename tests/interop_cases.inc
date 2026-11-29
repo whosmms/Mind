@@ -360,13 +360,16 @@ void TstUi::searchReplaceEditorWorkflow()
             scope->setChecked(true);
             QCOMPARE(list->count(), 3);
             bool both = false;
+            QSet<QString> distinctLabels;
             for (int i = 0; i < list->count(); ++i)
             {
                 const auto *item = list->item(i);
+                distinctLabels.insert(item->text());
                 QVERIFY(item->data(Qt::UserRole).toString().contains("<b "));
                 both |= item->text().startsWith(QStringLiteral("标题、备注"));
             }
             QVERIFY(both);
+            QCOMPARE(distinctLabels.size(), list->count());
             if (!capture.isEmpty())
                 QVERIFY(dialog->grab().save(QDir(capture).filePath("查找和替换.png")));
             answerDeletion(QStringLiteral("取消"));

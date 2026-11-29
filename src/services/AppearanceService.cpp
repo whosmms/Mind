@@ -121,9 +121,11 @@ QString styleSheet(const QString &theme)
             {"#6E8175", "#BDCFC4"}, {"#63766E", "#B6CABE"}, {"#A4B1A9", "#8A9B92"}};
         for (auto it = palette.cbegin(); it != palette.cend(); ++it)
             style.replace(it.key(), it.value(), Qt::CaseInsensitive);
-        style +=
-            QStringLiteral("QWidget{selection-background-color:#416C59;selection-color:#F7FFFA;}"
-                           "QPushButton:default{background:#377B61;color:#FFFFFF;}");
+        style += QStringLiteral(
+            "QWidget{selection-background-color:#416C59;selection-color:#F7FFFA;}"
+            "QPushButton:default,QPushButton[primary=true]{background:#377B61;color:#FFFFFF;}"
+            "QPushButton[primary=true]:hover{background:#316F58;color:#FFFFFF;}"
+            "QPushButton:disabled{background:#25322D;color:#9AADA3;}");
     }
     else if (theme == "lavender")
     {

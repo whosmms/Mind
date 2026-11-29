@@ -2045,8 +2045,9 @@ void TstUi::treeCanvasNodesEdgesSelectionAndRename()
     QCOMPARE(dynamic_cast<NodeItem *>(view->scene()->selectedItems().first())->nodeId(), leafId);
     window.findChild<QAction *>(QStringLiteral("fitTopic"))->trigger();
     QCoreApplication::processEvents();
-    const QPoint click =
-        view->mapFromScene(nodes.value(canvasId(QStringLiteral("branch-1")))->pos());
+    auto *otherBranch = nodes.value(canvasId(QStringLiteral("branch-1")));
+    view->ensureVisible(otherBranch);
+    const QPoint click = view->mapFromScene(otherBranch->pos());
     QVERIFY(view->viewport()->rect().contains(click));
     QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, click);
     QCOMPARE(outline->currentItem()->data(0, Qt::UserRole).toString(),
@@ -6422,6 +6423,23 @@ void TstUi::preferencesKeepDocumentAndDefaultShortcuts()
     window.findChild<QAction *>("showPreferences")->trigger();
     QCOMPARE(create->shortcut(), QKeySequence("Ctrl+Alt+J"));
     QVERIFY(qApp->styleSheet().contains("#675087"));
+    QTimer::singleShot(
+        0, &window,
+        [&]
+        {
+            auto *dialog = window.findChild<QDialog *>("preferencesDialog");
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([&] { dialog->reject(); });
+            auto *choice = dialog->findChild<QComboBox *>("preferenceTheme");
+            QVERIFY(choice->findData("system") >= 0 && choice->findData("dark") >= 0);
+            choice->setCurrentIndex(choice->findData("dark"));
+            dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+        });
+    window.findChild<QAction *>("showPreferences")->trigger();
+    QVERIFY(qApp->styleSheet().contains("#18221F"));
+    const auto captures = qEnvironmentVariable("LINGYA_H060_CAPTURE_DIR");
+    if (!captures.isEmpty())
+        QVERIFY(window.grab().save(QDir(captures).filePath("深色外观.png")));
     QCOMPARE(ProjectJson::toJson(doc->project()), json);
     QCOMPARE(doc->sessionRevision(), revision);
     QVERIFY(!window.findChild<CommandService *>()->canUndo());

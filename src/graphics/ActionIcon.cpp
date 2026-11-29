@@ -69,7 +69,7 @@ QIcon chromeIcon(Glyph glyph)
         const QByteArray svg =
             QByteArray("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path "
                        "fill='none' stroke='") +
-            (disabled ? "#A4B1A9" : "#247A62") +
+            (disabled ? "#92A39B" : "#398A70") +
             "' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round' d='" +
             paths.at(glyph == Glyph::Redo ? static_cast<int>(Glyph::Undo) : key) + "'/></svg>";
         QSvgRenderer renderer(svg);
