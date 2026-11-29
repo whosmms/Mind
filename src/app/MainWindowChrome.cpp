@@ -197,9 +197,9 @@ void MainWindow::buildEditorChrome()
     row->addWidget(brand);
     auto *tabs = new QTabWidget(shell);
     m_ribbonTabs = tabs;
-    tabs->tabBar()->setDrawBase(false);
     tabs->setObjectName("ribbonTabs");
-    tabs->setDocumentMode(true);
+    tabs->tabBar()->setExpanding(false);
+    tabs->tabBar()->setDrawBase(false);
     tabs->setMinimumWidth(0);
     row->addWidget(tabs, 1);
     connect(tabs, &QTabWidget::currentChanged, tabs,

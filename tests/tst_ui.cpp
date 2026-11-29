@@ -6437,6 +6437,11 @@ void TstUi::preferencesKeepDocumentAndDefaultShortcuts()
         });
     window.findChild<QAction *>("showPreferences")->trigger();
     QVERIFY(qApp->styleSheet().contains("#18221F"));
+    const auto ribbon = window.findChild<QTabWidget *>("ribbonTabs")->grab().toImage();
+    const int x = ribbon.width() - 8;
+    // 标签右侧的空白应与功能区同色，防止系统样式重画悬空的双线。
+    for (int y = 0; y < 2; ++y)
+        QCOMPARE(ribbon.pixelColor(x, y), ribbon.pixelColor(x, 5));
     const auto captures = qEnvironmentVariable("LINGYA_H060_CAPTURE_DIR");
     if (!captures.isEmpty())
         QVERIFY(window.grab().save(QDir(captures).filePath("深色外观.png")));
