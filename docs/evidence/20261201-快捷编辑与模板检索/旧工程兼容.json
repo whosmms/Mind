@@ -1,0 +1,19 @@
+{
+  "sourceCommit": "ca5d8f7b80a93c81e21aa55a2607c5a18ee7e160",
+  "projects": [
+    "01-basic.lingya",
+    "02-delete-impact.lingya",
+    "03-hundred-nodes.lingya",
+    "04-collapsed.lingya",
+    "05-flow.lingya",
+    "06-offline.lingya",
+    "07-gantt-filter.lingya",
+    "08-跨表保留学习记录_导图.lingya",
+    "09-跨表保留学习记录_鱼骨.lingya",
+    "10-讲解路线阻断.lingya",
+    "11-文稿引用阻断.lingya",
+    "12-AI导图_假响应.lingya",
+    "13-AI文稿_假响应.lingya"
+  ],
+  "accepted": 13
+}
