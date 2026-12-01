@@ -62,6 +62,7 @@
 #include <QDoubleSpinBox>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QEnterEvent>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileDialog>

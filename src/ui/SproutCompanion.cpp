@@ -104,8 +104,14 @@ void drawSprout(QPainter &p, qreal wave, bool curious, bool carried, bool blink)
     arms.quadTo(carried ? 8 : 14, carried ? 45 : 51, carried ? 11 : 14, carried ? 52 : 58);
     arms.quadTo(15, 63, 21, 60);
     arms.moveTo(59, 55);
-    arms.quadTo(curious || carried ? 68 : 64, curious || carried ? 44 : 51,
-                curious || carried ? 68 : 66, curious || carried ? 50 : 58);
+    if (curious && !carried)
+    {
+        const qreal tip = 68 + 2 * wave;
+        arms.cubicTo(63, 52, tip - 3, 43, tip, 44);
+        arms.quadTo(tip + 3, 48, 65, 56);
+    }
+    else
+        arms.quadTo(carried ? 68 : 64, carried ? 44 : 51, carried ? 68 : 66, carried ? 50 : 58);
     arms.quadTo(65, 62, 59, 60);
     p.setPen(outline(kInk, 1.55));
     p.setBrush(QColor("#D9EDB3"));
@@ -206,7 +212,10 @@ bool SproutCompanion::eventFilter(QObject *watched, QEvent *event)
 bool SproutCompanion::event(QEvent *event)
 {
     if (event->type() == QEvent::Enter || event->type() == QEvent::Leave)
+    {
+        m_hovered = event->type() == QEvent::Enter;
         update();
+    }
     if (event->type() == QEvent::UngrabMouse || event->type() == QEvent::WindowDeactivate)
         endGesture();
     return QAbstractButton::event(event);
@@ -223,6 +232,7 @@ void SproutCompanion::showEvent(QShowEvent *event)
 void SproutCompanion::hideEvent(QHideEvent *event)
 {
     m_animation.stop();
+    m_hovered = false;
     endGesture();
     QAbstractButton::hideEvent(event);
 }
@@ -244,7 +254,7 @@ void SproutCompanion::paintEvent(QPaintEvent *)
     }
     const auto elapsed = m_clock.isValid() ? m_clock.elapsed() : 0;
     const bool blink = elapsed % 4100 >= 3900;
-    drawSprout(p, std::sin(elapsed / 650.0), underMouse(), m_dragging, blink);
+    drawSprout(p, std::sin(elapsed / 650.0), m_hovered, m_dragging, blink);
 }
 
 void SproutCompanion::mousePressEvent(QMouseEvent *event)

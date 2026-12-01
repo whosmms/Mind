@@ -35,6 +35,7 @@ class SproutCompanion final : public QAbstractButton
     QPointF m_relativePosition{1.0, 1.0};
     QPoint m_grabOffset;
     QPoint m_pressGlobal;
+    bool m_hovered = false;
     bool m_tracking = false;
     bool m_dragging = false;
 };

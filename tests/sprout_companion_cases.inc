@@ -44,6 +44,10 @@ void TstUi::sproutOpensAiByClickAndKeyboard()
     QTest::keyClick(sprout, Qt::Key_Space);
     QTRY_COMPARE(openings, 2);
     QCOMPARE(clicks.count(), 2);
+    sprout->setFocus(Qt::TabFocusReason);
+    QTest::keyClick(sprout, Qt::Key_Return);
+    QTRY_COMPARE(openings, 3);
+    QCOMPARE(clicks.count(), 3);
     QVERIFY(!sawOtherDialog);
     QCOMPARE(serviceStates.count(), 0);
     QCOMPARE(changes.count(), 0);
@@ -107,12 +111,13 @@ void TstUi::sproutDragStaysInsideEditor()
             });
     dismissUnexpectedDialog.start(10);
     QSignalSpy clicks(sprout, &QAbstractButton::clicked);
-    QTest::mouseMove(area, QPoint(2, 2));
+    // 离屏平台没有系统指针跨窗派发，直接发送 Qt 在边界处派发的进入、离开事件。
+    QEvent leave(QEvent::Leave);
+    QCoreApplication::sendEvent(sprout, &leave);
     QVERIFY(capture(&window, QStringLiteral("01-编辑器")));
     QVERIFY(capture(sprout, QStringLiteral("02-待机")));
-    QTest::mouseMove(sprout, anchor);
-    if (!captures.isEmpty())
-        QTest::qWait(150);
+    QEnterEvent enter(anchor, sprout->mapTo(&window, anchor), sprout->mapToGlobal(anchor));
+    QCoreApplication::sendEvent(sprout, &enter);
     QVERIFY(capture(sprout, QStringLiteral("03-悬停")));
 
     const QPoint start = sprout->pos();
