@@ -18,7 +18,6 @@ QWidget#editorRibbon, QWidget#ribbonPage, QWidget#propertyPage { background: #FF
 QWidget#propertyContent { background: #FFFFFF; }
 QWidget#hostAiPanel { background: #F6F8F5; }
 QLabel#brandName { color: #247A62; font-size: 16px; font-weight: 600; }
-QTabWidget#ribbonTabs { min-height: 132px; }
 QTabWidget::pane { background: #FFFFFF; border: 0; }
 QTabBar::tab { background: transparent; color: #63766E; padding: 7px 14px; border-bottom: 2px solid transparent; }
 QTabBar::tab:selected { color: #247A62; border-bottom: 2px solid #247A62; font-weight: 600; }

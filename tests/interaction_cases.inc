@@ -51,6 +51,18 @@ void mouseDrag(QWidget *viewport, QPoint from, QPoint to,
     if (release)
         QTest::mouseRelease(viewport, Qt::LeftButton, modifiers, to);
 }
+QAction *contextMenuAction(QMenu *menu, const QString &name)
+{
+    for (auto *action : menu->actions())
+    {
+        if (action->objectName() == name)
+            return action;
+        if (auto *child = action->menu())
+            if (auto *found = contextMenuAction(child, name))
+                return found;
+    }
+    return nullptr;
+}
 void contextAction(MainWindow &window, QGraphicsView *view, QPoint at, const QString &name,
                    const std::function<void()> &beforeTrigger = {})
 {
@@ -60,10 +72,7 @@ void contextAction(MainWindow &window, QGraphicsView *view, QPoint at, const QSt
                            auto *menu = window.findChild<QMenu *>("canvasContextMenu");
                            QVERIFY(menu);
                            const auto close = qScopeGuard([menu] { menu->close(); });
-                           QAction *chosen = nullptr;
-                           for (auto *action : menu->actions())
-                               if (action->objectName() == name)
-                                   chosen = action;
+                           auto *chosen = contextMenuAction(menu, name);
                            QVERIFY(chosen);
                            if (beforeTrigger)
                                beforeTrigger();
@@ -2061,9 +2070,26 @@ void TstUi::templateGalleryAndAiTutorial()
     runEditor(window, "showTemplateGallery", "templateGallery",
               [](QDialog *dialog)
               {
-                  auto *button = dialog->findChild<QToolButton *>("template_flow-cycle");
-                  QVERIFY(button);
-                  button->click();
+                  auto *search = dialog->findChild<QLineEdit *>("templateSearch");
+                  auto *matches = dialog->findChild<QListWidget *>("templateMatches");
+                  auto *tabs = dialog->findChild<QTabWidget *>("templateKinds");
+                  auto *empty = dialog->findChild<QLabel *>("templateSearchEmpty");
+                  QVERIFY(search && matches && tabs && empty);
+                  search->setText(QStringLiteral("没有这个模板"));
+                  QTest::keyClick(search, Qt::Key_Return);
+                  QVERIFY(empty->isVisible() && dialog->isVisible());
+                  search->clear();
+                  QVERIFY(tabs->isVisible() && !matches->isVisible());
+                  search->setText(QStringLiteral("流程图 重试"));
+                  QVERIFY(matches->isVisible() && matches->currentItem());
+                  QCOMPARE(matches->currentItem()->data(Qt::UserRole).toString(), QString("flow-cycle"));
+                  captureInteraction(*dialog, "模板库-跨分类搜索");
+                  dialog->activateWindow();
+                  search->setFocus();
+                  QTRY_COMPARE(QApplication::focusWidget(), search);
+                  QTest::keyClick(dialog->windowHandle(), Qt::Key_Down);
+                  QTRY_COMPARE(QApplication::focusWidget(), matches);
+                  QTest::keyClick(matches, Qt::Key_Return);
               });
     QCOMPARE(doc->project().sheets.size(), count + 1);
     history->undo();
@@ -2099,7 +2125,13 @@ void TstUi::quickMouseRelationsGroupsAndImagePicker()
     const auto restore = qScopeGuard(
         [native] { QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native); });
     MainWindow window;
-    loadEditorFixture(window, canvasProject(2, 0));
+    auto project = canvasProject(2, 0);
+    auto &originalTree = std::get<TreeSheet>(project.sheets.front());
+    const ID root = originalTree.rootId;
+    originalTree.nodes[root].style.fill = "#FFF0D0";
+    originalTree.nodes[root].style.bold = true;
+    originalTree.nodes[root].style.shape = "ellipse";
+    loadEditorFixture(window, project);
     window.show();
     QTest::qWait(30);
     auto *view = window.findChild<QGraphicsView *>("topicPreview");
@@ -2108,6 +2140,39 @@ void TstUi::quickMouseRelationsGroupsAndImagePicker()
     auto *history = window.findChild<CommandService *>();
     const ID first = canvasId("branch-0"), second = canvasId("branch-1");
     auto at = [view](const ID &id) { return view->mapFromScene(canvasNodes(view)[id]->pos()); };
+    const auto originalProject = ProjectJson::toJson(doc->project());
+    const auto beforeCopy = doc->sessionRevision();
+    contextAction(window, view, at(root), "copyTopicStyle", [&]
+    {
+        auto *menu = window.findChild<QMenu *>("canvasContextMenu");
+        const auto *paste = contextMenuAction(menu, "pasteTopicStyle");
+        QVERIFY(paste && !paste->isEnabled());
+        captureEfficiency(*menu, QStringLiteral("节点快捷操作"), "LINGYA_H061_CAPTURE_DIR");
+    });
+    QCOMPARE(doc->sessionRevision(), beforeCopy);
+    QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, at(first));
+    QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::ControlModifier, at(second));
+    contextAction(window, view, at(first), "pasteTopicStyle", [&]
+    {
+        auto *menu = window.findChild<QMenu *>("canvasContextMenu");
+        const auto *paste = contextMenuAction(menu, "pasteTopicStyle");
+        QVERIFY(paste && paste->isEnabled() && paste->text().contains("2"));
+        QVERIFY(!contextMenuAction(menu, "copyTopicStyle"));
+        const auto *adjust = contextMenuAction(menu, "adjustSelectionStyle");
+        QVERIFY(adjust && adjust->isEnabled());
+        captureEfficiency(*menu, QStringLiteral("多选批量操作"), "LINGYA_H061_CAPTURE_DIR");
+    });
+    QCOMPARE(doc->sessionRevision(), beforeCopy + 1);
+    for (const auto &id : {first, second})
+    {
+        const auto style = std::get<TreeSheet>(doc->project().sheets.front()).nodes.value(id).style;
+        QCOMPARE(style.fill, originalTree.nodes[root].style.fill);
+        QCOMPARE(style.bold, originalTree.nodes[root].style.bold);
+        QVERIFY(!style.fontSize);
+    }
+    history->undo();
+    QCOMPARE(ProjectJson::toJson(doc->project()), originalProject);
+    QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, at(first));
     contextAction(window, view, at(first), "quickRelation");
     QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, at(second));
     QCOMPARE(std::get<TreeSheet>(doc->project().sheets.first()).relations.size(), 1);
@@ -2204,4 +2269,12 @@ void TstUi::quickMouseRelationsGroupsAndImagePicker()
     QCOMPARE(after.nodes.size(), fish.nodes.size() + 1);
     for (const auto &added : after.nodes)
         QVERIFY(!added.manualPosition.has_value());
+    loadEditorFixture(window, ProjectFactory::createFlowchart(QStringLiteral("跨图样式")));
+    window.findChild<QAction *>("fitTopic")->trigger();
+    const ID start = std::get<FlowSheet>(doc->project().sheets.first()).nodes.first().id;
+    contextAction(window, view, at(start), "pasteTopicStyle");
+    const auto styled = std::get<FlowSheet>(doc->project().sheets.first()).nodes.value(start);
+    QCOMPARE(styled.role, QString("start"));
+    QCOMPARE(styled.style.fill, originalTree.nodes[root].style.fill);
+    QVERIFY(!styled.style.shape.has_value());
 }

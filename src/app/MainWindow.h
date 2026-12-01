@@ -332,6 +332,7 @@ private:
     bool m_updatingInline = false;
     BaseNode m_propertyInitial;
     NodeStyleOverride m_propertyStyle;
+    std::optional<NodeStyleOverride> m_copiedNodeStyle;
     struct InlineNotesDraft
     {
         std::optional<QString> note, link;

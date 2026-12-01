@@ -37,6 +37,9 @@ namespace lingya
 {
 namespace
 {
+constexpr int kNarrowRibbonWidth = 1120;
+constexpr int kFullRibbonMinimumHeight = 132;
+
 QToolButton *actionButton(QAction *action, const QString &label, Glyph glyph, QWidget *parent,
                           bool compact = false)
 {
@@ -82,6 +85,7 @@ void fitRibbonGroups(QTabWidget *tabs)
     }
     auto *layout = qobject_cast<QHBoxLayout *>(page->widget()->layout());
     const bool iconOnly = tabs->property("iconOnly").toBool();
+    const bool narrow = tabs->window()->width() < kNarrowRibbonWidth;
     int remaining = page->viewport()->width() - layout->contentsMargins().left() -
                     layout->contentsMargins().right();
     for (int i = 0; i < layout->count(); ++i)
@@ -93,8 +97,8 @@ void fitRibbonGroups(QTabWidget *tabs)
         }
         const int width = group->sizeHint().width() + layout->spacing();
         // 文件命令已有独立入口，窄窗先为主题编辑和历史留空间。
-        const bool visible =
-            !iconOnly || (!group->property("ribbonFiles").toBool() && width <= remaining);
+        const bool visible = !iconOnly || ((!narrow || !group->property("ribbonFiles").toBool()) &&
+                                           width <= remaining);
         group->setVisible(visible);
         if (visible)
         {
@@ -201,6 +205,7 @@ void MainWindow::buildEditorChrome()
     tabs->tabBar()->setExpanding(false);
     tabs->tabBar()->setDrawBase(false);
     tabs->setMinimumWidth(0);
+    tabs->setMinimumHeight(kFullRibbonMinimumHeight);
     row->addWidget(tabs, 1);
     connect(tabs, &QTabWidget::currentChanged, tabs,
             [tabs] { QTimer::singleShot(0, tabs, [tabs] { fitRibbonGroups(tabs); }); });
@@ -229,21 +234,41 @@ void MainWindow::buildEditorChrome()
                 addAction(command);
         }
     }
+    auto *compactRibbon = new QAction(QStringLiteral("紧凑功能区"), tabs);
+    compactRibbon->setObjectName("compactRibbon");
+    compactRibbon->setCheckable(true);
+    connect(compactRibbon, &QAction::toggled, this,
+            [this, tabs](bool checked)
+            {
+                tabs->setProperty("preferCompact", checked);
+                resizeEditorChrome();
+            });
     connect(moreMenu, &QMenu::aboutToShow, this,
-            [tabs, moreMenu, categories]
+            [tabs, moreMenu, categories, compactRibbon]
             {
                 moreMenu->clear();
                 if (tabs->property("iconOnly").toBool())
                 {
-                    auto *current = tabs->currentWidget();
-                    moreMenu->addSection(tabs->tabText(tabs->currentIndex()));
-                    for (auto *button : current->findChildren<QToolButton *>())
-                        if (auto *action = button->defaultAction())
-                            moreMenu->addAction(action);
-                    moreMenu->addSeparator();
+                    fitRibbonGroups(tabs);
+                    for (auto *box : tabs->currentWidget()->findChildren<QFrame *>())
+                    {
+                        if (!box->property("ribbonGroup").toBool() || !box->isHidden())
+                            continue;
+                        moreMenu->addSection(box->accessibleName());
+                        for (auto *button : box->findChildren<QToolButton *>())
+                            if (auto *action = button->defaultAction())
+                                moreMenu->addAction(action);
+                    }
+                    if (!moreMenu->isEmpty())
+                        moreMenu->addSeparator();
                 }
                 for (auto *category : categories)
                     moreMenu->addMenu(category);
+                if (tabs->window()->width() >= kNarrowRibbonWidth)
+                {
+                    moreMenu->addSeparator();
+                    moreMenu->addAction(compactRibbon);
+                }
             });
 
     const auto page = [tabs](const QString &title)
@@ -267,6 +292,7 @@ void MainWindow::buildEditorChrome()
     {
         auto *box = new QFrame;
         box->setProperty("ribbonGroup", true);
+        box->setAccessibleName(title);
         box->setProperty("ribbonFiles", title == QStringLiteral("文件"));
         auto *column = new QVBoxLayout(box);
         column->setContentsMargins(8, 2, 8, 0);
@@ -279,6 +305,7 @@ void MainWindow::buildEditorChrome()
                 buttons->addWidget(button);
         column->addLayout(buttons);
         auto *caption = new QLabel(title, box);
+        caption->setObjectName("ribbonGroupCaption");
         caption->setProperty("secondary", true);
         caption->setAlignment(Qt::AlignCenter);
         column->addWidget(caption);
@@ -731,25 +758,41 @@ void MainWindow::resizeEditorChrome()
     auto *zoom = findChild<QWidget *>("canvasZoomControls");
     if (zoom)
         zoom->show();
-    const bool iconOnly = width() < 1120;
+    const bool narrow = width() < kNarrowRibbonWidth;
+    const bool iconOnly = narrow || (tabs && tabs->property("preferCompact").toBool());
     if (zoom && tabs &&
         (!tabs->property("iconOnly").isValid() || tabs->property("iconOnly").toBool() != iconOnly))
     {
         tabs->setProperty("iconOnly", iconOnly);
+        int tallestButton = 0;
         for (int i = 0; i < tabs->count(); ++i)
         {
             auto *page = qobject_cast<QScrollArea *>(tabs->widget(i));
             page->setHorizontalScrollBarPolicy(iconOnly ? Qt::ScrollBarAlwaysOff
                                                         : Qt::ScrollBarAsNeeded);
+            for (auto *caption : page->findChildren<QLabel *>("ribbonGroupCaption"))
+                caption->setVisible(!iconOnly);
             for (auto *button : page->findChildren<QToolButton *>())
             {
                 button->setToolButtonStyle(iconOnly ? Qt::ToolButtonIconOnly
                                                     : Qt::ToolButtonTextUnderIcon);
+                tallestButton = std::max(tallestButton, button->sizeHint().height());
             }
         }
-        findChild<QSlider *>("canvasZoomSlider")->setFixedWidth(iconOnly ? 72 : 108);
+        if (iconOnly)
+            tabs->setFixedHeight(tabs->tabBar()->sizeHint().height() + tallestButton + 12);
+        else
+        {
+            tabs->setMaximumHeight(QWIDGETSIZE_MAX);
+            tabs->setMinimumHeight(kFullRibbonMinimumHeight);
+        }
+    }
+    if (zoom && zoom->property("narrow") != QVariant(narrow))
+    {
+        zoom->setProperty("narrow", narrow);
+        findChild<QSlider *>("canvasZoomSlider")->setFixedWidth(narrow ? 72 : 108);
         zoom->findChild<QToolButton *>("chrome_fitTopic")
-            ->setToolButtonStyle(iconOnly ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+            ->setToolButtonStyle(narrow ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
     }
     if (tabs)
     {

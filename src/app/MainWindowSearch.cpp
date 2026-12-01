@@ -13,6 +13,8 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
+#include <QShortcut>
+#include <QSignalBlocker>
 #include <QStyledItemDelegate>
 #include <QTextDocument>
 #include <QVBoxLayout>
@@ -78,7 +80,19 @@ void MainWindow::showSearch()
     info->setObjectName("searchResultCount");
     info->setWordWrap(true);
     info->setTextFormat(Qt::PlainText);
-    column->addWidget(info);
+    auto *navigation = new QHBoxLayout;
+    navigation->addWidget(info, 1);
+    auto *previous = new QPushButton(QStringLiteral("上一条"), &dialog);
+    auto *next = new QPushButton(QStringLiteral("下一条"), &dialog);
+    previous->setObjectName("previousSearchResult");
+    next->setObjectName("nextSearchResult");
+    previous->setToolTip(QStringLiteral("上一条匹配结果（Shift+F3）"));
+    next->setToolTip(QStringLiteral("下一条匹配结果（F3）"));
+    previous->setAutoDefault(false);
+    next->setAutoDefault(false);
+    navigation->addWidget(previous);
+    navigation->addWidget(next);
+    column->addLayout(navigation);
     auto *list = new QListWidget(&dialog);
     list->setObjectName("searchResults");
     list->setWordWrap(true);
@@ -99,10 +113,33 @@ void MainWindow::showSearch()
     row->addWidget(close);
     column->addLayout(row);
     SearchService::Results results;
+    QObject bindings;
+    const auto updateSelection = [&](int index)
+    {
+        const int count = list->count();
+        const bool selected = index >= 0 && index < count;
+        locate->setEnabled(selected);
+        replaceSelected->setEnabled(selected);
+        previous->setEnabled(count > 1);
+        next->setEnabled(count > 1);
+        if (selected)
+        {
+            QString position = QStringLiteral("第 %1 / %2 条").arg(index + 1).arg(count);
+            if (results.total > count)
+                position +=
+                    QStringLiteral(" · 共 %1 条，仅显示前 %2 条").arg(results.total).arg(count);
+            info->setText(position);
+        }
+        else
+            info->setText(query->text().trimmed().isEmpty()
+                              ? QStringLiteral("输入关键词可查找主题、备注和任务。")
+                              : QStringLiteral("没有找到匹配内容"));
+    };
     const auto refresh = [&]
     {
         results = SearchService::find(m_doc->project(), query->text(), 200,
                                       scope->isChecked() ? m_doc->project().activeSheetId : ID{});
+        const QSignalBlocker rebuilding(list);
         list->clear();
         for (const auto &match : results.matches)
         {
@@ -130,17 +167,9 @@ void MainWindow::showSearch()
                           (html + text.mid(from).toHtmlEscaped()).replace('\n', "<br>"));
             item->setSizeHint(QSize(0, match.excerpt.isEmpty() ? 42 : 66));
         }
-        info->setText(query->text().trimmed().isEmpty()
-                          ? QStringLiteral("输入关键字后查找；折叠主题和未排期任务也会参与。")
-                      : results.total > results.matches.size()
-                          ? QStringLiteral("共%1条，先显示前%2条；请缩小关键字。")
-                                .arg(results.total)
-                                .arg(results.matches.size())
-                          : QStringLiteral("找到%1条结果").arg(results.total));
         if (list->count())
             list->setCurrentRow(0);
-        locate->setEnabled(list->count() > 0);
-        replaceSelected->setEnabled(list->currentRow() >= 0);
+        updateSelection(list->currentRow());
         replaceAll->setEnabled(results.total > 0);
     };
     const auto activate = [&]
@@ -203,12 +232,19 @@ void MainWindow::showSearch()
     connect(m_doc, &ProjectDocument::changed, &dialog, refresh);
     connect(query, &QLineEdit::returnPressed, &dialog, activate);
     connect(list, &QListWidget::itemActivated, &dialog, activate);
-    connect(list, &QListWidget::currentRowChanged, &dialog,
-            [locate, replaceSelected](int index)
-            {
-                locate->setEnabled(index >= 0);
-                replaceSelected->setEnabled(index >= 0);
-            });
+    connect(list, &QListWidget::currentRowChanged, &bindings, updateSelection);
+    const auto step = [list](int direction)
+    {
+        const int count = list->count();
+        if (count > 1)
+            list->setCurrentRow((list->currentRow() + direction + count) % count);
+    };
+    connect(previous, &QPushButton::clicked, &bindings, [step] { step(-1); });
+    connect(next, &QPushButton::clicked, &bindings, [step] { step(1); });
+    auto *findPrevious = new QShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F3), &dialog);
+    auto *findNext = new QShortcut(QKeySequence(Qt::Key_F3), &dialog);
+    connect(findPrevious, &QShortcut::activated, previous, &QPushButton::click);
+    connect(findNext, &QShortcut::activated, next, &QPushButton::click);
     connect(locate, &QPushButton::clicked, &dialog, activate);
     connect(replaceSelected, &QPushButton::clicked, &dialog, [&] { replace(false); });
     connect(replaceAll, &QPushButton::clicked, &dialog, [&] { replace(true); });

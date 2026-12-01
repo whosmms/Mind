@@ -7,7 +7,9 @@
 #include "commands/TaskCommands.h"
 #include "document/Fragment.h"
 #include "document/ProjectDocument.h"
+#include "domain/NodeShapes.h"
 #include "domain/TitleRules.h"
+#include "graphics/ActionIcon.h"
 #include "graphics/NodeItem.h"
 #include <QAbstractTextDocumentLayout>
 #include <QApplication>
@@ -15,6 +17,7 @@
 #include <QContextMenuEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDockWidget>
 #include <QFocusEvent>
 #include <QGraphicsLineItem>
 #include <QGraphicsPathItem>
@@ -34,6 +37,7 @@
 #include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QStatusBar>
+#include <QTabWidget>
 #include <QTextBlockFormat>
 #include <QTextDocument>
 #include <QTimer>
@@ -1248,35 +1252,100 @@ bool MainWindow::handleCanvasContextMenu(QObject *watched, QEvent *event)
     };
     if (!nodeId.isEmpty())
     {
-        menu.addAction(activeTreeSheet() ? QStringLiteral("添加子主题")
-                                         : QStringLiteral("添加并连接新节点"),
-                       [this, nodeId] { quickAddNode(nodeId); })
-            ->setObjectName("quickAddNode");
-        if (activeTreeSheet() && m_foldAction->isEnabled())
-            menu.addAction(m_foldAction);
-        menu.addAction(QStringLiteral("重命名 / 编辑…"), this, &MainWindow::renameSelectedNode);
-        if (const auto *tree = activeTreeSheet())
+        const auto *tree = activeTreeSheet();
+        const bool several = m_multiSelection.size() > 1;
+        if (!several)
+        {
+            menu.addAction(chromeIcon(Glyph::Branch),
+                           tree ? QStringLiteral("添加子主题") : QStringLiteral("添加并连接新节点"),
+                           [this, nodeId] { quickAddNode(nodeId); })
+                ->setObjectName("quickAddNode");
+            if (tree && nodeId != tree->rootId)
+                menu.addAction(chromeIcon(Glyph::Sibling), QStringLiteral("添加同级主题"),
+                               [this, nodeId]
+                               { beginCanvasTitle(TitleEditKind::Sibling, nodeId); });
+            menu.addAction(chromeIcon(Glyph::Edit), QStringLiteral("重命名 / 编辑…"), this,
+                           &MainWindow::renameSelectedNode);
+            if (tree && m_foldAction->isEnabled())
+                menu.addAction(m_foldAction);
+            menu.addSeparator();
+            menu.addAction(
+                    chromeIcon(Glyph::Style), QStringLiteral("复制样式"),
+                    [this]
+                    {
+                        if (const auto *node = selectedCanvasNode())
+                        {
+                            m_copiedNodeStyle = node->style;
+                            statusBar()->showMessage(
+                                QStringLiteral(
+                                    "样式已复制，可粘贴到一个或多个主题。继承项跟随目标工作表。"),
+                                5000);
+                        }
+                    })
+                ->setObjectName("copyTopicStyle");
+        }
+        const auto pasteStyle = menu.addAction(
+            chromeIcon(Glyph::Paste),
+            several ? QStringLiteral("粘贴样式到 %1 个节点").arg(m_multiSelection.size())
+                    : QStringLiteral("粘贴样式"),
+            [this, nodeId, report]
+            {
+                if (!m_copiedNodeStyle)
+                    return;
+                auto style = *m_copiedNodeStyle;
+                if (activeFlowSheet() && style.shape && !NodeShapes::isFlowBorder(*style.shape))
+                    style.shape.reset();
+                QMap<ID, NodeStyleOverride> targets{{nodeId, style}};
+                for (const auto &id : m_multiSelection)
+                    targets.insert(id, style);
+                report(NodeCommands(m_commands, m_doc)
+                           .setStyles(m_doc->project().activeSheetId, targets));
+            });
+        pasteStyle->setObjectName("pasteTopicStyle");
+        pasteStyle->setEnabled(m_copiedNodeStyle.has_value());
+        if (several)
+            menu.addAction(chromeIcon(Glyph::Style), QStringLiteral("批量调整样式…"),
+                           [this]
+                           {
+                               auto *dock = findChild<QDockWidget *>("propertyDock");
+                               auto *tabs = findChild<QTabWidget *>("propertyTabs");
+                               if (dock && tabs)
+                               {
+                                   dock->show();
+                                   dock->raise();
+                                   tabs->setCurrentIndex(0);
+                               }
+                           })
+                ->setObjectName("adjustSelectionStyle");
+        if (tree)
         {
             const ID sheetId = tree->id;
-            if (tree->kind == "mindmap")
-                menu.addAction(
-                        QStringLiteral("整理此分支"),
-                        [this, sheetId, nodeId, report]
-                        {
-                            report(NodeCommands(m_commands, m_doc).resetPositions(sheetId, nodeId));
-                        })
-                    ->setObjectName("organizeBranch");
-            if (nodeId != tree->rootId)
-                menu.addAction(QStringLiteral("添加同级主题"), [this, nodeId]
-                               { beginCanvasTitle(TitleEditKind::Sibling, nodeId); });
-            menu.addAction(QStringLiteral("从此主题创建关系线"),
-                           [this, nodeId]
-                           {
-                               m_pendingRelation = nodeId;
-                               statusBar()->showMessage(
-                                   QStringLiteral("请点击目标主题；Esc或点击空白取消"));
-                           })
-                ->setObjectName("quickRelation");
+            auto *structure =
+                several ? &menu
+                        : menu.addMenu(chromeIcon(Glyph::Relation), QStringLiteral("分支与连接"));
+            if (!several)
+            {
+                if (tree->kind == "mindmap")
+                    structure
+                        ->addAction(QStringLiteral("整理此分支"),
+                                    [this, sheetId, nodeId, report]
+                                    {
+                                        report(NodeCommands(m_commands, m_doc)
+                                                   .resetPositions(sheetId, nodeId));
+                                    })
+                        ->setObjectName("organizeBranch");
+                if (auto *focus = findChild<QAction *>("focusBranch"))
+                    structure->addAction(focus);
+                structure
+                    ->addAction(QStringLiteral("从此主题创建关系线"),
+                                [this, nodeId]
+                                {
+                                    m_pendingRelation = nodeId;
+                                    statusBar()->showMessage(
+                                        QStringLiteral("请点击目标主题；Esc或点击空白取消"));
+                                })
+                    ->setObjectName("quickRelation");
+            }
             const auto annotate = [this, nodeId, sheetId, report](const QString &kind)
             {
                 const auto *tree = activeTreeSheet();
@@ -1296,37 +1365,51 @@ bool MainWindow::handleCanvasContextMenu(QObject *watched, QEvent *event)
                         .createAnnotation(sheetId, *tree->nodes.value(nodeId).parentId, kind, ids,
                                           kind == "summary" ? QStringLiteral("概要") : QString()));
             };
-            menu.addAction(QStringLiteral("为所选主题添加外框"),
-                           [annotate] { annotate("boundary"); })
+            structure
+                ->addAction(QStringLiteral("为所选主题添加外框"),
+                            [annotate] { annotate("boundary"); })
                 ->setObjectName("quickBoundary");
-            menu.addAction(QStringLiteral("为所选主题添加概要"),
-                           [annotate] { annotate("summary"); })
+            structure
+                ->addAction(QStringLiteral("为所选主题添加概要"),
+                            [annotate] { annotate("summary"); })
                 ->setObjectName("quickSummary");
-            menu.addAction(QStringLiteral("添加批注…"), this, &MainWindow::editComments);
-            menu.addAction(m_propertiesAction);
-            menu.addAction(m_tagsAction);
-            if (auto *paste = findChild<QAction *>("pasteTopic"))
-                menu.addAction(paste);
-            if (auto *outline = findChild<QAction *>("pasteOutline"))
-                menu.addAction(outline);
-            if (auto *focus = findChild<QAction *>("focusBranch"))
-                menu.addAction(focus);
-            if (auto *action = findChild<QAction *>("linkSelectedTask"))
-                menu.addAction(action);
-            if (auto *action = findChild<QAction *>("addReviewCard"))
-                menu.addAction(action);
-            addBranchLearningActions(menu, nodeId);
         }
-        menu.addSeparator();
-        menu.addAction(QStringLiteral("插入 / 更换节点图片…"),
-                       [this, nodeId] { chooseNodeImage(nodeId); })
-            ->setObjectName("insertNodeImage");
-        menu.addAction(QStringLiteral("移除节点图片"),
-                       [this, nodeId, report]
-                       {
-                           report(ImageCommands(m_commands, m_doc)
-                                      .setNodeImage(m_doc->project().activeSheetId, nodeId, {}));
-                       });
+        if (!several)
+        {
+            auto *content = menu.addMenu(chromeIcon(Glyph::Note), QStringLiteral("节点内容"));
+            if (tree)
+            {
+                content->addAction(m_propertiesAction);
+                content->addAction(m_tagsAction);
+                content->addAction(QStringLiteral("添加批注…"), this, &MainWindow::editComments);
+            }
+            else if (auto *properties = findChild<QAction *>("editFlowNode"))
+                content->addAction(properties);
+            content
+                ->addAction(QStringLiteral("插入 / 更换节点图片…"),
+                            [this, nodeId] { chooseNodeImage(nodeId); })
+                ->setObjectName("insertNodeImage");
+            if (const auto *node = selectedCanvasNode(); node && !node->imagePng.isEmpty())
+                content->addAction(
+                    QStringLiteral("移除节点图片"),
+                    [this, nodeId, report]
+                    {
+                        report(ImageCommands(m_commands, m_doc)
+                                   .setNodeImage(m_doc->project().activeSheetId, nodeId, {}));
+                    });
+            if (tree)
+            {
+                auto *clipboard = menu.addMenu(chromeIcon(Glyph::Copy), QStringLiteral("剪贴板"));
+                for (const auto name : {"copyTopic", "cutTopic", "pasteTopic", "pasteOutline"})
+                    if (auto *action = findChild<QAction *>(name))
+                        clipboard->addAction(action);
+                auto *study = menu.addMenu(chromeIcon(Glyph::Review), QStringLiteral("学习与任务"));
+                for (const auto name : {"linkSelectedTask", "addReviewCard"})
+                    if (auto *action = findChild<QAction *>(name))
+                        study->addAction(action);
+                addBranchLearningActions(*study, nodeId);
+            }
+        }
     }
     else if (!edgeId.isEmpty() && activeFlowSheet())
         menu.addAction(QStringLiteral("编辑连线…"), [this, edgeId] { editFlowEdge(edgeId); });
