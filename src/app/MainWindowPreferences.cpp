@@ -12,6 +12,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QScreen>
+#include <QSet>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTextBrowser>
@@ -22,7 +23,16 @@ namespace lingya
 void MainWindow::applyUserShortcuts()
 {
     const auto prefs = AppearanceService::read();
-    for (auto *action : findChildren<QAction *>())
+    const auto actions = findChildren<QAction *>();
+    QSet<QKeySequence> assigned;
+    for (auto *action : actions)
+    {
+        const auto value = prefs.shortcuts.value(action->objectName());
+        if (!value.isEmpty() &&
+            (!action->shortcuts().isEmpty() || action->property("factoryShortcuts").isValid()))
+            assigned.insert(QKeySequence::fromString(value, QKeySequence::PortableText));
+    }
+    for (auto *action : actions)
     {
         if (action->objectName().isEmpty())
             continue;
@@ -44,7 +54,12 @@ void MainWindow::applyUserShortcuts()
         }
         else
             for (const auto &value : action->property("factoryShortcuts").toStringList())
-                sequences.append(QKeySequence::fromString(value, QKeySequence::PortableText));
+            {
+                const auto sequence = QKeySequence::fromString(value, QKeySequence::PortableText);
+                // 升级新版本可能增加默认键，优先保留用户已有的显式绑定。
+                if (!assigned.contains(sequence))
+                    sequences.append(sequence);
+            }
         action->setShortcuts(sequences);
     }
 }
@@ -180,11 +195,21 @@ void MainWindow::showPreferences()
                 }
             }
             QMap<QString, QString> owners;
-            for (auto *action : actions)
+            for (int i = 0; i < actions.size(); ++i)
             {
-                QStringList values = prefs.shortcuts.contains(action->objectName())
-                                         ? QStringList{prefs.shortcuts.value(action->objectName())}
-                                         : action->property("factoryShortcuts").toStringList();
+                auto *action = actions[i];
+                QStringList values;
+                const auto edited = editors[i]->keySequence().toString(QKeySequence::PortableText);
+                if (!reset && edited == editors[i]->property("initialSequence").toString())
+                {
+                    // 沿用界面上实际生效的绑定，避免把升级时已让出的默认键算作冲突。
+                    for (const auto &sequence : action->shortcuts())
+                        values.append(sequence.toString(QKeySequence::PortableText));
+                }
+                else
+                    values = prefs.shortcuts.contains(action->objectName())
+                                 ? QStringList{prefs.shortcuts.value(action->objectName())}
+                                 : action->property("factoryShortcuts").toStringList();
                 for (const auto &value : values)
                 {
                     if (value.isEmpty())

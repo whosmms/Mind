@@ -39,6 +39,15 @@ void TstPresentation::defaultOrderAndMissingSteps()
     QVERIFY(std::holds_alternative<int>(controller.start(tree, route)));
     QCOMPARE(controller.skipped(), 1);
     QCOMPARE(controller.current().nodeId, tree.rootId);
+    QCOMPARE(controller.steps().size(), 3);
+    QVERIFY(!controller.goToStep(-1));
+    QVERIFY(!controller.goToStep(3));
+    QVERIFY(!controller.goToStep(0));
+    controller.setPaused(true);
+    QVERIFY(controller.goToStep(2));
+    QCOMPARE(controller.current().nodeId, QStringLiteral("b"));
+    QVERIFY(controller.paused());
+    QVERIFY(controller.goToStep(0));
     QVERIFY(controller.following().has_value());
     QCOMPARE(controller.following()->nodeId, QStringLiteral("a"));
     QVERIFY(controller.next());

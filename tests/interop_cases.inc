@@ -491,6 +491,13 @@ void TstUi::presentationScreenSeparation()
                     QVERIFY(audience->screen()->geometry().contains(audience->geometry().center()));
                     QVERIFY(audience->findChildren<QLabel *>().isEmpty());
                     QVERIFY(audience->findChildren<QAbstractButton *>().isEmpty());
+                    QVERIFY(audience->findChildren<QComboBox *>().isEmpty());
+                    auto *directory = player->findChild<QComboBox *>("presentationStepDirectory");
+                    QVERIFY(directory && directory->isVisible());
+                    QTest::keyClick(player, Qt::Key_End);
+                    QCOMPARE(directory->currentIndex(), directory->count() - 1);
+                    QTest::keyClick(player, Qt::Key_Home);
+                    QCOMPARE(directory->currentIndex(), 0);
                     auto *view = audience->findChild<QGraphicsView *>("presentationAudienceCanvas");
                     QVERIFY(view);
                     QCOMPARE(view->horizontalScrollBarPolicy(), Qt::ScrollBarAlwaysOff);

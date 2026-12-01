@@ -5,6 +5,7 @@
 #include "charts/GanttView.h"
 #include "document/ProjectDocument.h"
 #include "graphics/NodeItem.h"
+#include "ui/CommandSearch.h"
 #include <QAction>
 #include <QComboBox>
 #include <QDockWidget>
@@ -75,6 +76,64 @@ struct ToolSpec
     QString label;
     Glyph icon;
 };
+
+QList<SearchableCommand> availableCommands(QTabWidget *tabs, const QList<QMenu *> &menus,
+                                           QMenu *recentFiles, bool home)
+{
+    QList<SearchableCommand> commands;
+    QSet<QAction *> seen;
+    const auto append = [&](QAction *action, const QString &path, const QString &alias = {})
+    {
+        if (!action || action->isSeparator() || !action->isVisible() || !action->isEnabled() ||
+            seen.contains(action))
+            return;
+        seen.insert(action);
+        commands.append({action, path, alias});
+    };
+    // 优先提供正在浏览的功能区，再列出其他可见页，窄窗折入「更多」的动作同样可用。
+    if (!home)
+        for (int offset = 0; offset < tabs->count(); ++offset)
+        {
+            const int page = (tabs->currentIndex() + offset) % tabs->count();
+            if (!tabs->isTabVisible(page))
+                continue;
+            for (auto *group : tabs->widget(page)->findChildren<QFrame *>())
+            {
+                if (!group->property("ribbonGroup").toBool())
+                    continue;
+                const auto path =
+                    tabs->tabText(page) + QStringLiteral(" › ") + group->accessibleName();
+                for (auto *button : group->findChildren<QToolButton *>())
+                    append(button->defaultAction(), path, button->text());
+            }
+        }
+    const auto visit = [&](auto &&self, QMenu *menu, const QString &path, bool fileMenu) -> void
+    {
+        for (auto *action : menu->actions())
+        {
+            if (!action->isVisible() || !action->isEnabled())
+                continue;
+            if (auto *child = action->menu())
+            {
+                if (child != recentFiles)
+                    self(self, child, path + QStringLiteral(" › ") + commandCaption(child->title()),
+                         fileMenu);
+            }
+            else if (!home || fileMenu || !action->objectName().isEmpty())
+                append(action, path);
+        }
+    };
+    for (auto *menu : menus)
+    {
+        const bool fileMenu = menu == menus.first();
+        const auto title = commandCaption(menu->title());
+        const auto path = fileMenu ? title
+                          : home   ? QStringLiteral("首页")
+                                   : QStringLiteral("更多 › ") + title;
+        visit(visit, menu, path, fileMenu);
+    }
+    return commands;
+}
 
 void fitRibbonGroups(QTabWidget *tabs)
 {
@@ -234,6 +293,25 @@ void MainWindow::buildEditorChrome()
                 addAction(command);
         }
     }
+    auto commandMenus = categories;
+    commandMenus.prepend(qobject_cast<QMenu *>(findChild<QAction *>("newProject")->parent()));
+    auto *findCommand = menuBar()->addAction(QStringLiteral("查找命令…"));
+    findCommand->setObjectName("showCommandSearch");
+    findCommand->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+P")));
+    connect(findCommand, &QAction::triggered, this,
+            [this, tabs, commandMenus, findCommand]
+            {
+                QPointer<QAction> chosen;
+                {
+                    CommandSearch dialog(
+                        availableCommands(tabs, commandMenus, m_recentMenu, m_homeVisible),
+                        findCommand->shortcut(), this);
+                    if (dialog.exec() == QDialog::Accepted)
+                        chosen = dialog.selected();
+                }
+                if (chosen && chosen->isEnabled() && chosen->isVisible())
+                    chosen->trigger();
+            });
     auto *compactRibbon = new QAction(QStringLiteral("紧凑功能区"), tabs);
     compactRibbon->setObjectName("compactRibbon");
     compactRibbon->setCheckable(true);

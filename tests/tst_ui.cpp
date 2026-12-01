@@ -225,6 +225,11 @@ private slots:
     void homeTemplates_data();
     void homeTemplates();
     void homeRecentsAndCancelProtectContent();
+    void homeRecentSearchAndDuplicateNames();
+    void homeRecentSearchKeepsUnsavedProject();
+    void commandSearchFiltersAndExecutes();
+    void commandSearchHonorsContextAndDismissal();
+    void commandSearchPreservesExistingShortcut();
     void homeRecoveryReturnsToEditor();
     void presentationPlaybackRestoresEditor();
     void exportDialogIsReadOnly();
@@ -5075,7 +5080,10 @@ void TstUi::offlineReviewPicksTopics()
                         auto *topics = chooser->findChild<QTreeWidget *>("reviewTopicTree");
                         auto *add = chooser->findChild<QPushButton *>("confirmReviewTopics");
                         auto *selected = chooser->findChild<QLabel *>("reviewTopicSelectionCount");
-                        QVERIFY(topics && selected && add && !add->isEnabled());
+                        auto *query = chooser->findChild<QLineEdit *>("reviewTopicSearch");
+                        auto *batch =
+                            chooser->findChild<QPushButton *>("selectMatchingReviewTopics");
+                        QVERIFY(topics && selected && add && !add->isEnabled() && query && batch);
                         QCOMPARE(selected->text(), QStringLiteral("已选 0 个主题"));
                         QCOMPARE(topics->topLevelItemCount(), 2);
                         auto *outline = topics->topLevelItem(0);
@@ -5096,7 +5104,7 @@ void TstUi::offlineReviewPicksTopics()
                         QVERIFY(!(emptyRow->flags() & Qt::ItemIsUserCheckable));
                         auto *otherSheet = topics->topLevelItem(1);
                         QCOMPARE(otherSheet->text(0), QStringLiteral("错题分析"));
-                        otherSheet->setExpanded(true);
+                        QVERIFY(!otherSheet->isExpanded());
 
                         const auto clickCheckBox = [topics](QTreeWidgetItem *row)
                         {
@@ -5113,10 +5121,51 @@ void TstUi::offlineReviewPicksTopics()
                                               indicator.center());
                             QCOMPARE(row->checkState(0), Qt::Checked);
                         };
-                        clickCheckBox(targetRow);
-                        clickCheckBox(otherSheet->child(0));
+                        query->setText(QStringLiteral("任务2-1"));
+                        QVERIFY(!emptyRow->isHidden() && !targetRow->isHidden() &&
+                                targetRow->isExpanded());
+                        QVERIFY(existingRow->isHidden() && !batch->isEnabled() &&
+                                !add->isEnabled());
+                        query->setText(QStringLiteral("阶段"));
+                        QVERIFY(batch->isEnabled());
+                        if (reviewing)
+                            QTest::mouseClick(batch, Qt::LeftButton);
+                        else
+                            clickCheckBox(targetRow);
+                        QCOMPARE(targetRow->checkState(0), Qt::Checked);
+                        QCOMPARE(root->checkState(0), Qt::Unchecked);
+                        QVERIFY(!existingRow->data(0, Qt::CheckStateRole).isValid());
+                        QVERIFY(!batch->isEnabled());
+                        QCOMPARE(selected->text(), QStringLiteral("匹配 2 个主题 · 已选 1 个主题"));
+                        QVERIFY(selected->isVisibleTo(chooser));
+                        QTRY_VERIFY(selected->contentsRect().width() >=
+                                    selected->fontMetrics().horizontalAdvance(selected->text()));
+                        const QString captures = qEnvironmentVariable("LINGYA_H065_CAPTURE_DIR");
+                        if (confirm && reviewing && !captures.isEmpty())
+                        {
+                            QVERIFY(QDir().mkpath(captures));
+                            QVERIFY(chooser->grab().save(
+                                QDir(captures).filePath(QStringLiteral("复习选题.png"))));
+                        }
+                        query->setText(QStringLiteral("没有这个主题"));
+                        QVERIFY(outline->isHidden() && otherSheet->isHidden() &&
+                                !batch->isEnabled());
+                        QCOMPARE(selected->text(), QStringLiteral("匹配 0 个主题 · 已选 1 个主题"));
+                        QVERIFY(add->isEnabled());
+                        query->setText(otherSheet->text(0));
+                        QVERIFY(otherSheet->isExpanded() && !otherSheet->child(0)->isHidden());
+                        QTest::mouseClick(batch, Qt::LeftButton);
+                        QCOMPARE(otherSheet->child(0)->checkState(0), Qt::Checked);
+                        query->clear();
+                        QVERIFY(!targetRow->isExpanded() && !otherSheet->isExpanded());
                         QVERIFY(add->isEnabled());
                         QCOMPARE(selected->text(), QStringLiteral("已选 2 个主题"));
+                        if (!confirm)
+                        {
+                            QTest::mouseClick(batch, Qt::LeftButton);
+                            QCOMPARE(root->checkState(0), Qt::Checked);
+                            QVERIFY(!batch->isEnabled());
+                        }
                         const auto capture = qEnvironmentVariable("LINGYA_REVIEW_TOPIC_CAPTURE");
                         if (confirm && reviewing && !capture.isEmpty())
                             QVERIFY(chooser->grab().save(capture));
@@ -6087,6 +6136,43 @@ void TstUi::presentationPlaybackRestoresEditor()
             const auto exit = qScopeGuard([player] { player->reject(); });
             QVERIFY(player->isFullScreen());
             QTest::qWait(5);
+            auto *directory = player->findChild<QComboBox *>("presentationStepDirectory");
+            QVERIFY(directory && directory->count() == 3);
+            QTest::keyClick(player, Qt::Key_End);
+            QCOMPARE(directory->currentIndex(), 2);
+            QVERIFY(!player->findChild<QPushButton *>("presentationNext")->isEnabled());
+            directory->showPopup();
+            auto *choices = directory->view();
+            QTRY_VERIFY(choices->isVisible());
+            QTest::mouseClick(choices->viewport(), Qt::LeftButton, Qt::NoModifier,
+                              choices->visualRect(directory->model()->index(1, 0)).center());
+            QCOMPARE(directory->currentIndex(), 1);
+            QCOMPARE(player->findChild<QLabel *>("presentationVisibleNote")->text(),
+                     route.steps[1].speakerNote);
+            const QString preview = qEnvironmentVariable("LINGYA_H065_CAPTURE_DIR");
+            auto *presenterView = player->findChild<QGraphicsView *>("presentationCanvas");
+            QVERIFY(presenterView);
+            const auto highlightInView = [presenterView] {
+                const auto visible = presenterView->mapToScene(presenterView->viewport()->rect())
+                                         .boundingRect();
+                for (auto *item : presenterView->scene()->items())
+                    if (item->zValue() == 2 && item->type() == QGraphicsPathItem::Type)
+                        return visible.contains(item->sceneBoundingRect());
+                return false;
+            };
+            QTRY_VERIFY(highlightInView());
+            if (!preview.isEmpty()) {
+                // 等镜头完成 300 毫秒的过渡，保留当前步骤的稳定画面。
+                QTest::qWait(350);
+                QVERIFY(QDir().mkpath(preview));
+                QVERIFY(player->grab().save(preview + "/04-讲解步骤.png"));
+            }
+            directory->showPopup();
+            QTest::keyClick(choices, Qt::Key_Escape);
+            QTRY_VERIFY(!choices->isVisible());
+            QVERIFY(player->isVisible());
+            QTest::keyClick(player, Qt::Key_Home);
+            QCOMPARE(directory->currentIndex(), 0);
             QTest::keyClick(player, Qt::Key_Right);
             QVERIFY(player->findChild<QLabel *>("presentationHeading")
                         ->text()
@@ -6676,6 +6762,8 @@ void TstUi::visualControlsStayInsideBounds()
 #include "interaction_cases.inc"
 #include "interop_cases.inc"
 #include "sprout_companion_cases.inc"
+#include "home_library_cases.inc"
+#include "command_search_cases.inc"
 
 QTEST_MAIN(TstUi)
 #include "tst_ui.moc"

@@ -6,8 +6,10 @@
 class QGridLayout;
 class QListWidget;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QResizeEvent;
+class QVBoxLayout;
 
 namespace lingya
 {
@@ -35,9 +37,13 @@ class HomePage final : public QWidget
 
   private:
     void arrangeCards();
+    void filterRecents();
     QGridLayout *m_cardLayout = nullptr;
     QVector<QPushButton *> m_cards;
     QListWidget *m_recents = nullptr;
+    QVBoxLayout *m_sections = nullptr;
+    QWidget *m_recentSection = nullptr;
+    QLineEdit *m_recentSearch = nullptr;
     QLabel *m_empty = nullptr;
     QLabel *m_current = nullptr;
     qsizetype m_recentGeneration = 0;

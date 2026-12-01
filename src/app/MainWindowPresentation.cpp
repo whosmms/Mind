@@ -405,7 +405,26 @@ void MainWindow::playPresentation(const PresentationRoute &route, QScreen *audie
     auto *header = new QLabel(route.title, &player);
     header->setTextFormat(Qt::PlainText);
     header->setObjectName("presentationHeading");
-    column->addWidget(header);
+    header->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    header->setToolTip(route.title);
+    auto *steps = new QComboBox(&player);
+    steps->setObjectName("presentationStepDirectory");
+    steps->setAccessibleName(QStringLiteral("讲解步骤目录"));
+    steps->setToolTip(QStringLiteral("选择要跳转的主题，Home 回到第一步，End 跳到最后一步"));
+    steps->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    steps->setMinimumContentsLength(12);
+    steps->setMaximumWidth(320);
+    steps->setMaxVisibleItems(12);
+    for (const auto &entry : controller.steps())
+    {
+        const QString title = tree.nodes.value(entry.nodeId).title.simplified();
+        steps->addItem(QStringLiteral("%1 · %2").arg(steps->count() + 1).arg(title));
+        steps->setItemData(steps->count() - 1, title, Qt::ToolTipRole);
+    }
+    auto *headingRow = new QHBoxLayout;
+    headingRow->addWidget(header, 1);
+    headingRow->addWidget(steps);
+    column->addLayout(headingRow);
     auto *view = presentationView(&projection, &player, "presentationCanvas");
     column->addWidget(view, 1);
     auto *note = new QLabel(&player);
@@ -538,14 +557,14 @@ void MainWindow::playPresentation(const PresentationRoute &route, QScreen *audie
         }
         player.moveCamera(view, audienceView, focus);
         header->setText(
-            QStringLiteral("%1  ·  %2 / %3  ·  %4%5")
+            QStringLiteral("%1  ·  %2 / %3%4")
                 .arg(route.title)
                 .arg(controller.index() + 1)
                 .arg(controller.count())
-                .arg(tree.nodes.value(step.nodeId).title)
                 .arg(controller.skipped()
                          ? QStringLiteral("（跳过%1个已删除步骤）").arg(controller.skipped())
                          : QString()));
+        steps->setCurrentIndex(controller.index());
         note->setText(step.speakerNote);
         note->setMinimumHeight(0);
         note->setMinimumHeight(
@@ -571,6 +590,12 @@ void MainWindow::playPresentation(const PresentationRoute &route, QScreen *audie
     };
     connect(next, &QPushButton::clicked, &player, goNext);
     connect(previous, &QPushButton::clicked, &player, goPrevious);
+    connect(steps, &QComboBox::activated, &player,
+            [&](int index)
+            {
+                if (controller.goToStep(index))
+                    update();
+            });
     connect(pause, &QPushButton::clicked, &player, togglePause);
     connect(exit, &QPushButton::clicked, &player, &QDialog::reject);
     connect(showNote, &QCheckBox::toggled, &player,
@@ -585,6 +610,11 @@ void MainWindow::playPresentation(const PresentationRoute &route, QScreen *audie
             goNext();
         else if (key == Qt::Key_Left)
             goPrevious();
+        else if (key == Qt::Key_Home || key == Qt::Key_End)
+        {
+            if (controller.goToStep(key == Qt::Key_Home ? 0 : controller.count() - 1))
+                update();
+        }
         else if (key == Qt::Key_Space)
             togglePause();
         else if (key == Qt::Key_Escape)

@@ -1,4 +1,5 @@
 #pragma once
+#include <QApplication>
 #include <QDialog>
 #include <QGraphicsView>
 #include <QKeyEvent>
@@ -40,13 +41,15 @@ class PresentationPlayer : public QDialog
   protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
-        if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)
+        if (!QApplication::activePopupWidget() &&
+            (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress))
         {
             auto *key = static_cast<QKeyEvent *>(event);
             const bool plain =
                 key->modifiers() == Qt::NoModifier || key->modifiers() == Qt::KeypadModifier;
             if (plain && (key->key() == Qt::Key_Right || key->key() == Qt::Key_Left ||
-                          key->key() == Qt::Key_Space || key->key() == Qt::Key_Escape))
+                          key->key() == Qt::Key_Space || key->key() == Qt::Key_Escape ||
+                          key->key() == Qt::Key_Home || key->key() == Qt::Key_End))
             {
                 key->accept();
                 if (event->type() == QEvent::KeyPress && !key->isAutoRepeat() && keyAction)
