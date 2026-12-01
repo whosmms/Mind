@@ -456,11 +456,14 @@ void SproutCompanion::paintEvent(QPaintEvent *)
     if (hasFocus())
     {
         const auto focus = interactionOutline(size());
+        p.save();
+        p.setClipPath(focus);
         p.setBrush(Qt::NoBrush);
-        p.setPen(outline(Qt::white, 3.6));
+        p.setPen(outline(Qt::white, 7.2));
         p.drawPath(focus);
-        p.setPen(outline(kInk, 1.8));
+        p.setPen(outline(kInk, 3.6));
         p.drawPath(focus);
+        p.restore();
     }
     p.save();
     const qreal scale = qMin(width() / 80.0, height() / 80.0);
