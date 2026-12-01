@@ -307,30 +307,6 @@ void TstUi::sproutVisibilityPreference()
             QVERIFY(settings->isEnabled());
             QVERIFY(sprout->isVisible());
         }
-        bool handled = false;
-        QTimer::singleShot(0, &window,
-                           [&]
-                           {
-                               QPointer<QMenu> menu =
-                                   qobject_cast<QMenu *>(QApplication::activePopupWidget());
-                               QVERIFY(menu);
-                               const auto dismiss = qScopeGuard(
-                                   [&]
-                                   {
-                                       if (menu)
-                                           menu->close();
-                                   });
-                               QCOMPARE(menu->objectName(), QStringLiteral("sproutContextMenu"));
-                               auto *action = menu->findChild<QAction *>("closeSprout");
-                               QVERIFY(action && action->isEnabled());
-                               QVERIFY(captureSprout(menu, QStringLiteral("07-右键菜单")));
-                               if (closePet)
-                                   QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier,
-                                                     menu->actionGeometry(action).center());
-                               else
-                                   QTest::keyClick(menu, Qt::Key_Escape);
-                               handled = true;
-                           });
         const auto point = sprout->rect().center();
         if (closePet)
             QTest::mouseClick(sprout, Qt::RightButton, Qt::NoModifier, point);
@@ -339,7 +315,19 @@ void TstUi::sproutVisibilityPreference()
             QContextMenuEvent context(QContextMenuEvent::Mouse, point, sprout->mapToGlobal(point));
             QCoreApplication::sendEvent(sprout, &context);
         }
-        QTRY_VERIFY(handled);
+        QTRY_VERIFY(QApplication::activePopupWidget());
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu);
+        const auto dismiss = qScopeGuard([menu] { menu->close(); });
+        QCOMPARE(menu->objectName(), QStringLiteral("sproutContextMenu"));
+        auto *action = menu->findChild<QAction *>("closeSprout");
+        QVERIFY(action && action->isEnabled());
+        QVERIFY(captureSprout(menu, QStringLiteral("07-右键菜单")));
+        if (closePet)
+            QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier,
+                              menu->actionGeometry(action).center());
+        else
+            QTest::keyClick(menu, Qt::Key_Escape);
         QCOMPARE(sprout->isVisible(), !closePet);
         QCOMPARE(AppearanceService::read().sproutVisible, !closePet);
     }
