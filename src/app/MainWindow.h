@@ -45,6 +45,7 @@ class UserFilesDialog;
 class TaskTableModel;
 class IssuePanel;
 class HomePage;
+class SproutCompanion;
 class AiService;
 
 // 主窗口（原设计§3 src/app/MainWindow：装配页面、服务与控制器）
@@ -140,6 +141,7 @@ private:
     void updateEditorChrome();
     void resizeEditorChrome();
     void buildHomePage();
+    void updateSproutVisibility();
     void returnFromHome();
     void refreshHomePage();
     void createFromHome(const QString &kind);
@@ -321,6 +323,8 @@ private:
     bool m_restorePropertyDock = false;
     bool m_restoreOutlineAfterGantt = false;
     HomePage *m_homePage = nullptr;
+    SproutCompanion *m_sprout = nullptr;
+    bool m_sproutEnabled = true;
     QPointer<AiService> m_aiService;
     bool m_homeVisible = false;
     int m_pageBeforeHome = 0;

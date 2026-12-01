@@ -2,6 +2,7 @@
 #include "services/AppearanceService.h"
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -70,6 +71,10 @@ void MainWindow::showPreferences()
     theme->addItem(QStringLiteral("高对比界面"), "projection");
     theme->setCurrentIndex(theme->findData(original.theme));
     form->addRow(QStringLiteral("界面配色"), theme);
+    auto *sprout = new QCheckBox(QStringLiteral("在编辑区显示小灵芽"), appearance);
+    sprout->setObjectName("preferenceSproutVisible");
+    sprout->setChecked(original.sproutVisible);
+    form->addRow(QStringLiteral("AI 助手"), sprout);
     auto *explain = new QLabel(
         QStringLiteral("界面配色与导图样式可分别设置；这些偏好只保存在本机。"), appearance);
     explain->setWordWrap(true);
@@ -117,7 +122,8 @@ void MainWindow::showPreferences()
         "TXT；图像可选展开全部分支，大纲包含折叠主题。F5 "
         "编辑讲解路线并播放，左右键切步，空格暂停计时，Esc 返回。\n\n"
         "## AI "
-        "与文字稿\n\n进入编辑器后打开“AI创作与密钥设置”。生成前检查来源范围和附加要求，先预览再采用"
+        "与文字稿\n\n单击编辑区的小灵芽即可打开 AI 创作，按住拖动可给它换个位置。也可从“创作”打开 AI。"
+        "生成前检查来源范围和附加要求，先预览再采用"
         "。密钥默认只用于本次会话，也可存到 Windows "
         "凭据管理器。生成和连接测试会发送所选材料；退出窗口取消在途请求。稿件可逐段编辑，来源变化只"
         "提示，不自动重写。\n\n"
@@ -144,6 +150,7 @@ void MainWindow::showPreferences()
             {
                 reset = true;
                 theme->setCurrentIndex(0);
+                sprout->setChecked(true);
                 for (int i = 0; i < actions.size(); ++i)
                     editors[i]->setKeySequence(QKeySequence::fromString(
                         actions[i]->property("factoryShortcuts").toStringList().value(0),
@@ -156,6 +163,7 @@ void MainWindow::showPreferences()
         {
             auto prefs = reset ? AppearanceService::Preferences{} : original;
             prefs.theme = theme->currentData().toString();
+            prefs.sproutVisible = sprout->isChecked();
             for (int i = 0; i < actions.size(); ++i)
             {
                 const QString name = actions[i]->objectName();
@@ -205,6 +213,8 @@ void MainWindow::showPreferences()
                 return;
             }
             qApp->setStyleSheet(style);
+            m_sproutEnabled = prefs.sproutVisible;
+            updateSproutVisibility();
             applyUserShortcuts();
             dialog.accept();
         });

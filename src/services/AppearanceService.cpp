@@ -48,6 +48,7 @@ Preferences read(const QSettings &settings)
 {
     Preferences preferences;
     preferences.theme = settings.value("appearance/theme", "system").toString();
+    preferences.sproutVisible = settings.value("appearance/sproutVisible", true).toBool();
     const auto map = settings.value("appearance/shortcuts").toMap();
     for (auto it = map.cbegin(); it != map.cend(); ++it)
         preferences.shortcuts.insert(it.key(), it.value().toString());
@@ -70,6 +71,7 @@ std::variant<bool, AppError> write(QSettings &settings, const Preferences &prefe
     for (auto it = preferences.shortcuts.cbegin(); it != preferences.shortcuts.cend(); ++it)
         map.insert(it.key(), it.value());
     settings.setValue("appearance/theme", preferences.theme);
+    settings.setValue("appearance/sproutVisible", preferences.sproutVisible);
     settings.setValue("appearance/shortcuts", map);
     settings.sync();
     if (settings.status() != QSettings::NoError)

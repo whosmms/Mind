@@ -147,6 +147,8 @@ add_library(lingya_appcore STATIC
     src/ui/IssuePanel.cpp
     src/ui/AiPanel.h
     src/ui/AiPanel.cpp
+    src/ui/SproutCompanion.h
+    src/ui/SproutCompanion.cpp
     src/ui/TemplateGallery.h
     src/ui/TemplateGallery.cpp
 )

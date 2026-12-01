@@ -228,6 +228,9 @@ private slots:
     void presentationPlaybackRestoresEditor();
     void exportDialogIsReadOnly();
     void exportCanvasWritesWithoutSelectionState();
+    void sproutOpensAiByClickAndKeyboard();
+    void sproutDragStaysInsideEditor();
+    void sproutVisibilityPreference();
     void aiMapApplyOnceAndUndo();
     void aiStaleProposalKeepsCurrentContent();
     void aiRejectedDraftKeepsPriorPreviewRevision();
@@ -6665,6 +6668,7 @@ void TstUi::visualControlsStayInsideBounds()
 
 #include "interaction_cases.inc"
 #include "interop_cases.inc"
+#include "sprout_companion_cases.inc"
 
 QTEST_MAIN(TstUi)
 #include "tst_ui.moc"

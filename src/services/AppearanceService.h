@@ -9,6 +9,7 @@ struct Preferences
 {
     QString theme = "system";
     QMap<QString, QString> shortcuts;
+    bool sproutVisible = true;
 };
 Preferences read(const QSettings &settings);
 Preferences read();

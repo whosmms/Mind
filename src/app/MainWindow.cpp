@@ -3,6 +3,8 @@
 #include "app/StyleChoices.h"
 #include "layout/FishboneLayout.h"
 #include "layout/TreeLayout.h"
+#include "services/AppearanceService.h"
+#include "ui/SproutCompanion.h"
 #include "ui/TemplateGallery.h"
 #include <QAction>
 #include <QApplication>
@@ -403,6 +405,12 @@ MainWindow::MainWindow(QWidget *parent, OnlineAuthService *authService)
     buildCompletionActions();
     buildEditorChrome();
     buildHomePage();
+    m_sproutEnabled = AppearanceService::read().sproutVisible;
+    m_sprout = new SproutCompanion(m_centralStack);
+    connect(m_sprout, &QAbstractButton::clicked, this, &MainWindow::showAiWorkspace);
+    connect(m_centralStack, &QStackedWidget::currentChanged, this,
+            &MainWindow::updateSproutVisibility);
+    updateSproutVisibility();
     applyUserShortcuts();
     connect(m_doc, &ProjectDocument::changed, this, &MainWindow::onDocumentChanged);
 
@@ -609,6 +617,15 @@ void MainWindow::buildMenus() {
     automaticTree->setObjectName("automaticTreeLayout");
     buildFlowActions(editMenu);
     buildOfflineActions(viewMenu);
+}
+
+void MainWindow::updateSproutVisibility()
+{
+    QWidget *page = m_centralStack->currentWidget();
+    const bool show = m_sproutEnabled && (page == m_view || page == m_ganttPage);
+    m_sprout->setVisible(show);
+    if (show)
+        m_sprout->raise();
 }
 
 void MainWindow::showGanttView(bool forTaskLocation)
