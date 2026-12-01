@@ -241,16 +241,12 @@ void TstUi::importExternalMapRoundTrip()
                     dialog->reject();
                     QFAIL("文件选择器未能选中导入样例");
                 }
-                // 对话框的目录模型异步装载，进入临时目录后再选择文件。
-                if (dialog->directory().absolutePath() != QFileInfo(path).absolutePath())
-                {
-                    dialog->setDirectory(QFileInfo(path).absolutePath());
+                // 和用户输入完整路径一样使用文件名框，不依赖异步目录树的当前选择。
+                auto *name = dialog->findChild<QLineEdit *>("fileNameEdit");
+                if (!name)
                     return;
-                }
-                dialog->selectFile(QFileInfo(path).fileName());
-                const auto selected = dialog->selectedFiles();
-                if (selected.size() == 1 && QFileInfo(selected.first()) == QFileInfo(path))
-                    QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection);
+                name->setText(QDir::toNativeSeparators(path));
+                QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection);
             });
     responder.start();
     action->trigger();
