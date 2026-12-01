@@ -8,6 +8,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPainterPathStroker>
+#include <QRegion>
 #include <QSettings>
 #include <cmath>
 
@@ -19,8 +21,10 @@ constexpr int kWidth = 76;
 constexpr int kHeight = 80;
 constexpr int kMinHeight = 48;
 constexpr int kMaxHeight = 160;
+constexpr int kKeyboardStep = 8;
 constexpr auto kPositionKey = "appearance/sproutPosition";
 constexpr auto kHeightKey = "appearance/sproutHeight";
+constexpr auto kMotionPausedKey = "appearance/sproutMotionPaused";
 const QColor kInk("#205746");
 
 bool isLeft(Qt::Corner corner)
@@ -36,6 +40,36 @@ bool isTop(Qt::Corner corner)
 QPen outline(const QColor &color, qreal width)
 {
     return QPen(color, width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+}
+
+// 给摆动的芽叶、手脚和阴影留出余量。焦点环与命中区域使用同一条轮廓。
+QPainterPath interactionOutline(const QSize &size)
+{
+    static const QPainterPath silhouette = []
+    {
+        QPainterPath path;
+        path.moveTo(39, 18);
+        path.quadTo(49, 3, 67, 2);
+        path.quadTo(73, 18, 52, 32);
+        path.quadTo(61, 36, 64, 42);
+        path.quadTo(75, 36, 73, 52);
+        path.quadTo(72, 63, 63, 67);
+        path.quadTo(73, 77, 42, 78);
+        path.quadTo(12, 79, 11, 70);
+        path.quadTo(10, 66, 15, 65);
+        path.quadTo(5, 60, 8, 49);
+        path.quadTo(10, 42, 17, 45);
+        path.quadTo(23, 36, 30, 32);
+        path.quadTo(12, 27, 14, 9);
+        path.quadTo(29, 6, 39, 18);
+        path.closeSubpath();
+        return path;
+    }();
+    const qreal scale = qMin(size.width(), size.height()) / 80.0;
+    QTransform transform;
+    transform.translate((size.width() - 80 * scale) / 2, (size.height() - 80 * scale) / 2);
+    transform.scale(scale, scale);
+    return transform.map(silhouette);
 }
 
 void drawCrown(QPainter &p, qreal sway)
@@ -179,21 +213,16 @@ SproutCompanion::SproutCompanion(QWidget *parent) : QAbstractButton(parent), m_m
 {
     setObjectName(QStringLiteral("sproutCompanion"));
     setAccessibleName(QStringLiteral("小灵芽，打开 AI 创作"));
-    setAccessibleDescription(QStringLiteral(
-        "单击或按回车、空格打开 AI 创作。拖动身体移动，拖动角标调整大小，右键可关闭。"));
-    setToolTip(QStringLiteral("单击打开 AI 创作 · 拖动身体移动 · 拖动角标缩放 · 右键关闭"));
+    setAccessibleDescription(
+        QStringLiteral("单击、回车或空格打开 AI 创作。拖动身体或按方向键移动，拖动角标缩放。"
+                       "右键或 Shift+F10 可选位置和大小、暂停动作或关闭。"));
+    setToolTip(QStringLiteral("单击打开 AI 创作 · 拖动移动或缩放 · 右键更多设置"));
     setFocusPolicy(Qt::TabFocus);
     setMouseTracking(true);
     setCursor(Qt::PointingHandCursor);
     m_menu->setObjectName(QStringLiteral("sproutContextMenu"));
-    auto *close = m_menu->addAction(QStringLiteral("关闭小灵芽"), this,
-                                    [this]
-                                    {
-                                        m_menu->close();
-                                        emit closeRequested();
-                                    });
-    close->setObjectName(QStringLiteral("closeSprout"));
     QSettings settings;
+    m_motionPaused = settings.value(kMotionPausedKey, false).toBool();
     const int savedHeight = settings.value(kHeightKey, kHeight).toInt();
     if (savedHeight >= kMinHeight && savedHeight <= kMaxHeight)
         m_preferredHeight = savedHeight;
@@ -207,8 +236,74 @@ SproutCompanion::SproutCompanion(QWidget *parent) : QAbstractButton(parent), m_m
     }
     m_animation.setInterval(80);
     connect(&m_animation, &QTimer::timeout, this, qOverload<>(&SproutCompanion::update));
+    populateMenu();
     parent->installEventFilter(this);
     placeInWindow();
+}
+
+void SproutCompanion::populateMenu()
+{
+    const auto addChoice =
+        [](QMenu *menu, const QString &title, const char *name, const QVariant &value)
+    {
+        auto *action = menu->addAction(title);
+        action->setObjectName(QLatin1String(name));
+        action->setCheckable(true);
+        action->setData(value);
+    };
+    auto *position = m_menu->addMenu(QStringLiteral("停靠位置"));
+    position->setObjectName(QStringLiteral("sproutPositionMenu"));
+    addChoice(position, QStringLiteral("左上角"), "sproutTopLeft", QPointF(0, 0));
+    addChoice(position, QStringLiteral("右上角"), "sproutTopRight", QPointF(1, 0));
+    addChoice(position, QStringLiteral("左下角"), "sproutBottomLeft", QPointF(0, 1));
+    addChoice(position, QStringLiteral("右下角"), "sproutBottomRight", QPointF(1, 1));
+    connect(position, &QMenu::triggered, this,
+            [this](QAction *action)
+            {
+                m_relativePosition = action->data().toPointF();
+                placeInWindow();
+                QSettings().setValue(kPositionKey, m_relativePosition);
+            });
+    auto *sizes = m_menu->addMenu(QStringLiteral("大小"));
+    sizes->setObjectName(QStringLiteral("sproutSizeMenu"));
+    addChoice(sizes, QStringLiteral("小"), "sproutSizeSmall", 56);
+    addChoice(sizes, QStringLiteral("标准"), "sproutSizeStandard", kHeight);
+    addChoice(sizes, QStringLiteral("大"), "sproutSizeLarge", 128);
+    connect(sizes, &QMenu::triggered, this,
+            [this](QAction *action)
+            {
+                m_preferredHeight = action->data().toInt();
+                placeInWindow();
+                QSettings().setValue(kHeightKey, m_preferredHeight);
+            });
+    connect(m_menu, &QMenu::aboutToShow, this,
+            [this, position, sizes]
+            {
+                for (auto *action : position->actions())
+                    action->setChecked(action->data().toPointF() == m_relativePosition);
+                for (auto *action : sizes->actions())
+                    action->setChecked(action->data().toInt() == m_preferredHeight);
+            });
+    auto *pause = m_menu->addAction(QStringLiteral("暂停动作"));
+    pause->setObjectName(QStringLiteral("sproutPauseMotion"));
+    pause->setCheckable(true);
+    pause->setChecked(m_motionPaused);
+    connect(pause, &QAction::toggled, this,
+            [this](bool paused)
+            {
+                m_motionPaused = paused;
+                QSettings().setValue(kMotionPausedKey, paused);
+                updateAnimation();
+                update();
+            });
+    m_menu->addSeparator();
+    auto *close = m_menu->addAction(QStringLiteral("关闭小灵芽"), this,
+                                    [this]
+                                    {
+                                        m_menu->close();
+                                        emit closeRequested();
+                                    });
+    close->setObjectName(QStringLiteral("closeSprout"));
 }
 
 QRect SproutCompanion::handleRect(Qt::Corner corner) const
@@ -228,6 +323,26 @@ Qt::Corner SproutCompanion::inwardCorner() const
     if (inwardX)
         return inwardY ? Qt::TopLeftCorner : Qt::BottomLeftCorner;
     return inwardY ? Qt::TopRightCorner : Qt::BottomRightCorner;
+}
+
+Qt::Corner SproutCompanion::extraGrip() const
+{
+    return m_gesture == Gesture::Resizing ? m_gripCorner : inwardCorner();
+}
+
+void SproutCompanion::updateHitRegion()
+{
+    const auto corner = extraGrip();
+    if (size() == m_maskSize && corner == m_maskCorner)
+        return;
+    m_maskSize = size();
+    m_maskCorner = corner;
+    auto shape = interactionOutline(size());
+    QPainterPathStroker margin;
+    margin.setWidth(5);
+    const auto padded = shape.united(margin.createStroke(shape));
+    QRegion region(padded.toFillPolygon().toPolygon());
+    setMask(region | handleRect(Qt::BottomRightCorner) | handleRect(corner));
 }
 
 std::optional<Qt::Corner> SproutCompanion::handleAt(const QPoint &point) const
@@ -261,6 +376,7 @@ void SproutCompanion::placeInWindow()
     const auto room = parentWidget()->size() - size();
     move(qRound(m_relativePosition.x() * room.width()),
          qRound(m_relativePosition.y() * room.height()));
+    updateHitRegion();
 }
 
 void SproutCompanion::moveInsideWindow(const QPoint &position)
@@ -271,6 +387,7 @@ void SproutCompanion::moveInsideWindow(const QPoint &position)
         m_relativePosition.setX(qreal(x()) / room.width());
     if (room.height() > 0)
         m_relativePosition.setY(qreal(y()) / room.height());
+    updateHitRegion();
 }
 
 bool SproutCompanion::eventFilter(QObject *watched, QEvent *event)
@@ -310,8 +427,18 @@ void SproutCompanion::showEvent(QShowEvent *event)
     QAbstractButton::showEvent(event);
     placeInWindow();
     raise();
-    m_clock.start();
-    m_animation.start();
+    updateAnimation();
+}
+
+void SproutCompanion::updateAnimation()
+{
+    if (isVisible() && !m_motionPaused)
+    {
+        m_clock.start();
+        m_animation.start();
+    }
+    else
+        m_animation.stop();
 }
 
 void SproutCompanion::hideEvent(QHideEvent *event)
@@ -326,25 +453,26 @@ void SproutCompanion::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
+    if (hasFocus())
+    {
+        const auto focus = interactionOutline(size());
+        p.setBrush(Qt::NoBrush);
+        p.setPen(outline(Qt::white, 3.6));
+        p.drawPath(focus);
+        p.setPen(outline(kInk, 1.8));
+        p.drawPath(focus);
+    }
     p.save();
     const qreal scale = qMin(width() / 80.0, height() / 80.0);
     p.translate((width() - 80 * scale) / 2, (height() - 80 * scale) / 2);
     p.scale(scale, scale);
-    if (hasFocus())
-    {
-        QPen focus = outline(palette().color(QPalette::Highlight), 1.8);
-        focus.setStyle(Qt::DashLine);
-        p.setPen(focus);
-        p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(QRectF(2, 2, 76, 76), 15, 15);
-    }
-    const auto elapsed = m_clock.isValid() ? m_clock.elapsed() : 0;
+    const auto elapsed = !m_motionPaused && m_clock.isValid() ? m_clock.elapsed() : 0;
     const bool blink = elapsed % 4100 >= 3900;
     drawSprout(p, std::sin(elapsed / 650.0), m_hovered, m_gesture == Gesture::Moving, blink);
     p.restore();
     if (m_hovered || hasFocus() || m_gesture == Gesture::Resizing)
     {
-        const auto extra = m_gesture == Gesture::Resizing ? m_gripCorner : inwardCorner();
+        const auto extra = extraGrip();
         auto paintGrip = [&](Qt::Corner corner)
         {
             p.save();
@@ -434,6 +562,7 @@ void SproutCompanion::endGesture()
     if (m_gesture == Gesture::None)
         return;
     m_gesture = Gesture::None;
+    updateHitRegion();
     updatePointerCursor(mapFromGlobal(QCursor::pos()));
     update();
 }
@@ -453,7 +582,7 @@ void SproutCompanion::mouseReleaseEvent(QMouseEvent *event)
     }
     trackPointer(event->globalPosition().toPoint());
     const bool activate =
-        m_gesture == Gesture::BodyPressed && rect().contains(event->position().toPoint());
+        m_gesture == Gesture::BodyPressed && mask().contains(event->position().toPoint());
     if (m_gesture == Gesture::Moving || m_gesture == Gesture::Resizing)
     {
         QSettings settings;
@@ -483,6 +612,34 @@ void SproutCompanion::contextMenuEvent(QContextMenuEvent *event)
 
 void SproutCompanion::keyPressEvent(QKeyEvent *event)
 {
+    if (event->modifiers() == Qt::NoModifier || event->modifiers() == Qt::KeypadModifier)
+    {
+        QPoint delta;
+        switch (event->key())
+        {
+            case Qt::Key_Left:
+                delta.setX(-kKeyboardStep);
+                break;
+            case Qt::Key_Right:
+                delta.setX(kKeyboardStep);
+                break;
+            case Qt::Key_Up:
+                delta.setY(-kKeyboardStep);
+                break;
+            case Qt::Key_Down:
+                delta.setY(kKeyboardStep);
+                break;
+        }
+        if (!delta.isNull())
+        {
+            event->accept();
+            const auto previous = pos();
+            moveInsideWindow(previous + delta);
+            if (pos() != previous)
+                QSettings().setValue(kPositionKey, m_relativePosition);
+            return;
+        }
+    }
     if (event->key() == Qt::Key_Menu ||
         (event->key() == Qt::Key_F10 && event->modifiers() == Qt::ShiftModifier))
     {

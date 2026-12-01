@@ -233,6 +233,11 @@ private slots:
     void sproutMovesAcrossMainWindow();
     void sproutResizesAndRemembersSize();
     void sproutVisibilityPreference();
+    void sproutPositionAndSizeMenuOnHome();
+    void sproutArrowKeysMoveWithinWindow();
+    void sproutPausedMotionSurvivesReopen();
+    void sproutTransparentAreaPassesClicks_data();
+    void sproutTransparentAreaPassesClicks();
     void aiMapApplyOnceAndUndo();
     void aiStaleProposalKeepsCurrentContent();
     void aiRejectedDraftKeepsPriorPreviewRevision();

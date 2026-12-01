@@ -42,13 +42,17 @@ class SproutCompanion final : public QAbstractButton
     };
     QRect handleRect(Qt::Corner corner) const;
     Qt::Corner inwardCorner() const;
+    Qt::Corner extraGrip() const;
     std::optional<Qt::Corner> handleAt(const QPoint &point) const;
     void updatePointerCursor(const QPoint &point);
+    void updateHitRegion();
     QSize fittedSize(int height) const;
     void placeInWindow();
     void moveInsideWindow(const QPoint &position);
     void trackPointer(const QPoint &globalPosition);
     void endGesture();
+    void populateMenu();
+    void updateAnimation();
     void openMenu(const QPoint &globalPosition);
 
     QTimer m_animation;
@@ -57,10 +61,13 @@ class SproutCompanion final : public QAbstractButton
     QPoint m_grabOffset;
     QPoint m_pressGlobal;
     QRect m_pressRect;
+    QSize m_maskSize;
+    Qt::Corner m_maskCorner = Qt::BottomRightCorner;
     int m_preferredHeight = 80;
     Qt::Corner m_gripCorner = Qt::BottomRightCorner;
     Gesture m_gesture = Gesture::None;
     QMenu *m_menu;
     bool m_hovered = false;
+    bool m_motionPaused = false;
 };
 } // namespace lingya
