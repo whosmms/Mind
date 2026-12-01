@@ -223,8 +223,10 @@ void TstUi::importExternalMapRoundTrip()
     window.showHomePage();
     auto *action = window.findChild<QAction *>("importMindMap");
     QVERIFY(action && action->isEnabled());
+    QElapsedTimer chooserTime;
+    chooserTime.start();
     QTimer responder;
-    responder.setInterval(10);
+    responder.setInterval(20);
     connect(&responder, &QTimer::timeout, &window,
             [&]
             {
@@ -233,13 +235,22 @@ void TstUi::importExternalMapRoundTrip()
                 {
                     return;
                 }
-                responder.stop();
-                dialog->selectFile(path);
-                QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection);
-                if (dialog->isVisible())
+                if (chooserTime.elapsed() > 8000)
                 {
+                    responder.stop();
                     dialog->reject();
+                    QFAIL("文件选择器未能选中导入样例");
                 }
+                // 对话框的目录模型异步装载，进入临时目录后再选择文件。
+                if (dialog->directory().absolutePath() != QFileInfo(path).absolutePath())
+                {
+                    dialog->setDirectory(QFileInfo(path).absolutePath());
+                    return;
+                }
+                dialog->selectFile(QFileInfo(path).fileName());
+                const auto selected = dialog->selectedFiles();
+                if (selected.size() == 1 && QFileInfo(selected.first()) == QFileInfo(path))
+                    QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection);
             });
     responder.start();
     action->trigger();
