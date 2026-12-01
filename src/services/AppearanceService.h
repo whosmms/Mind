@@ -15,6 +15,7 @@ Preferences read(const QSettings &settings);
 Preferences read();
 std::variant<bool, AppError> write(QSettings &settings, const Preferences &preferences);
 std::variant<bool, AppError> write(const Preferences &preferences);
+std::variant<bool, AppError> setSproutVisible(bool visible);
 QStringList recentColors(const QSettings &settings);
 void rememberColor(QSettings &settings, const QString &value);
 QString styleSheet(const QString &theme);

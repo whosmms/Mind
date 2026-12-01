@@ -405,12 +405,24 @@ MainWindow::MainWindow(QWidget *parent, OnlineAuthService *authService)
     buildCompletionActions();
     buildEditorChrome();
     buildHomePage();
-    m_sproutEnabled = AppearanceService::read().sproutVisible;
-    m_sprout = new SproutCompanion(m_centralStack);
-    connect(m_sprout, &QAbstractButton::clicked, this, &MainWindow::showAiWorkspace);
-    connect(m_centralStack, &QStackedWidget::currentChanged, this,
-            &MainWindow::updateSproutVisibility);
-    updateSproutVisibility();
+    m_sprout = new SproutCompanion(this);
+    connect(m_sprout, &QAbstractButton::clicked, this, [this]
+            {
+                if (m_homeVisible)
+                    returnFromHome();
+                showAiWorkspace();
+            });
+    connect(m_sprout, &SproutCompanion::closeRequested, this, [this]
+            {
+                const auto result = AppearanceService::setSproutVisible(false);
+                setSproutVisible(false);
+                if (const auto *error = std::get_if<AppError>(&result))
+                    statusBar()->showMessage(error->message, 7000);
+                else
+                    statusBar()->showMessage(
+                        QStringLiteral("已关闭小灵芽，可在「设置与帮助 → 外观」重新显示。"), 6000);
+            });
+    setSproutVisible(AppearanceService::read().sproutVisible);
     applyUserShortcuts();
     connect(m_doc, &ProjectDocument::changed, this, &MainWindow::onDocumentChanged);
 
@@ -619,12 +631,10 @@ void MainWindow::buildMenus() {
     buildOfflineActions(viewMenu);
 }
 
-void MainWindow::updateSproutVisibility()
+void MainWindow::setSproutVisible(bool visible)
 {
-    QWidget *page = m_centralStack->currentWidget();
-    const bool show = m_sproutEnabled && (page == m_view || page == m_ganttPage);
-    m_sprout->setVisible(show);
-    if (show)
+    m_sprout->setVisible(visible);
+    if (visible)
         m_sprout->raise();
 }
 

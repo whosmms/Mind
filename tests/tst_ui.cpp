@@ -230,7 +230,8 @@ private slots:
     void exportDialogIsReadOnly();
     void exportCanvasWritesWithoutSelectionState();
     void sproutOpensAiByClickAndKeyboard();
-    void sproutDragStaysInsideEditor();
+    void sproutMovesAcrossMainWindow();
+    void sproutResizesAndRemembersSize();
     void sproutVisibilityPreference();
     void aiMapApplyOnceAndUndo();
     void aiStaleProposalKeepsCurrentContent();

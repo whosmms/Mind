@@ -3,15 +3,21 @@
 #include <QAbstractButton>
 #include <QElapsedTimer>
 #include <QTimer>
+#include <optional>
+
+class QMenu;
 
 namespace lingya
 {
-// 编辑区的浮动入口。位置相对于工作区，与工程坐标和缩放互相独立。
+// 主窗口的浮动入口。位置和大小属于本机外观偏好。
 class SproutCompanion final : public QAbstractButton
 {
     Q_OBJECT
   public:
     explicit SproutCompanion(QWidget *parent);
+
+  signals:
+    void closeRequested();
 
   protected:
     bool event(QEvent *event) override;
@@ -22,21 +28,39 @@ class SproutCompanion final : public QAbstractButton
     void mousePressEvent(QMouseEvent *event) override;
     void mouseMoveEvent(QMouseEvent *event) override;
     void mouseReleaseEvent(QMouseEvent *event) override;
+    void contextMenuEvent(QContextMenuEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
 
   private:
-    QRect travelBounds() const;
-    void placeInWorkspace();
+    enum class Gesture
+    {
+        None,
+        BodyPressed,
+        Moving,
+        HandlePressed,
+        Resizing
+    };
+    QRect handleRect(Qt::Corner corner) const;
+    Qt::Corner inwardCorner() const;
+    std::optional<Qt::Corner> handleAt(const QPoint &point) const;
+    void updatePointerCursor(const QPoint &point);
+    QSize fittedSize(int height) const;
+    void placeInWindow();
+    void moveInsideWindow(const QPoint &position);
     void trackPointer(const QPoint &globalPosition);
     void endGesture();
+    void openMenu(const QPoint &globalPosition);
 
     QTimer m_animation;
     QElapsedTimer m_clock;
-    QPointF m_relativePosition{1.0, 1.0};
+    QPointF m_relativePosition{0.97, 0.91};
     QPoint m_grabOffset;
     QPoint m_pressGlobal;
+    QRect m_pressRect;
+    int m_preferredHeight = 80;
+    Qt::Corner m_gripCorner = Qt::BottomRightCorner;
+    Gesture m_gesture = Gesture::None;
+    QMenu *m_menu;
     bool m_hovered = false;
-    bool m_tracking = false;
-    bool m_dragging = false;
 };
 } // namespace lingya

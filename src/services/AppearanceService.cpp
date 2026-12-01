@@ -10,6 +10,16 @@ namespace lingya::AppearanceService
 {
 namespace
 {
+constexpr auto kSproutVisible = "appearance/sproutVisible";
+
+std::variant<bool, AppError> syncPreferences(QSettings &settings)
+{
+    settings.sync();
+    if (settings.status() != QSettings::NoError)
+        return AppError{"WRITE_FAILED", QStringLiteral("本机偏好保存失败，请检查可写权限")};
+    return true;
+}
+
 std::optional<AppError> validate(const Preferences &preferences)
 {
     if (!QStringList{"system", "dark", "mint", "lavender", "projection"}.contains(
@@ -48,7 +58,6 @@ Preferences read(const QSettings &settings)
 {
     Preferences preferences;
     preferences.theme = settings.value("appearance/theme", "system").toString();
-    preferences.sproutVisible = settings.value("appearance/sproutVisible", true).toBool();
     const auto map = settings.value("appearance/shortcuts").toMap();
     for (auto it = map.cbegin(); it != map.cend(); ++it)
         preferences.shortcuts.insert(it.key(), it.value().toString());
@@ -56,6 +65,7 @@ Preferences read(const QSettings &settings)
     {
         preferences = {};
     }
+    preferences.sproutVisible = settings.value(kSproutVisible, true).toBool();
     return preferences;
 }
 Preferences read()
@@ -71,17 +81,20 @@ std::variant<bool, AppError> write(QSettings &settings, const Preferences &prefe
     for (auto it = preferences.shortcuts.cbegin(); it != preferences.shortcuts.cend(); ++it)
         map.insert(it.key(), it.value());
     settings.setValue("appearance/theme", preferences.theme);
-    settings.setValue("appearance/sproutVisible", preferences.sproutVisible);
+    settings.setValue(kSproutVisible, preferences.sproutVisible);
     settings.setValue("appearance/shortcuts", map);
-    settings.sync();
-    if (settings.status() != QSettings::NoError)
-        return AppError{"WRITE_FAILED", QStringLiteral("本机偏好保存失败，请检查可写权限")};
-    return true;
+    return syncPreferences(settings);
 }
 std::variant<bool, AppError> write(const Preferences &preferences)
 {
     QSettings settings;
     return write(settings, preferences);
+}
+std::variant<bool, AppError> setSproutVisible(bool visible)
+{
+    QSettings settings;
+    settings.setValue(kSproutVisible, visible);
+    return syncPreferences(settings);
 }
 QStringList recentColors(const QSettings &settings)
 {

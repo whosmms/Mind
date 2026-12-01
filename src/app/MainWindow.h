@@ -141,7 +141,7 @@ private:
     void updateEditorChrome();
     void resizeEditorChrome();
     void buildHomePage();
-    void updateSproutVisibility();
+    void setSproutVisible(bool visible);
     void returnFromHome();
     void refreshHomePage();
     void createFromHome(const QString &kind);
@@ -324,7 +324,6 @@ private:
     bool m_restoreOutlineAfterGantt = false;
     HomePage *m_homePage = nullptr;
     SproutCompanion *m_sprout = nullptr;
-    bool m_sproutEnabled = true;
     QPointer<AiService> m_aiService;
     bool m_homeVisible = false;
     int m_pageBeforeHome = 0;
