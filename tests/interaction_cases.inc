@@ -1256,6 +1256,8 @@ void TstUi::flowAutoRoutes()
     const auto *b = flowPort(view, target, targetPort);
     QVERIFY(a && b);
     const auto start = a->sceneBoundingRect().center(), finish = b->sceneBoundingRect().center();
+    // 大图适应时会居中于选中节点。像用户平移画布一样先把两个待操作的端口带入视野。
+    view->centerOn((start + finish) / 2);
     const auto startClick = view->mapFromScene(start);
     QVERIFY(view->viewport()->rect().contains(startClick));
     QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, startClick);
