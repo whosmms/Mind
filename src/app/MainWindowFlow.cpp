@@ -1,4 +1,5 @@
 #include "app/MainWindow.h"
+#include "graphics/CanvasMotion.h"
 
 #include "commands/CommandService.h"
 #include "commands/FlowCommands.h"
@@ -424,17 +425,22 @@ void MainWindow::rebuildFlowCanvas(const FlowSheet &sheet)
         if (!exists)
             m_selectedFlowEdge.clear();
     }
+    QMap<QGraphicsItem *, QPointF> moves;
     for (const auto &node : sheet.nodes)
     {
+        const bool existed = m_nodeItems.contains(node.id);
+        const auto oldPosition = existed ? m_nodeItems.value(node.id)->pos() : node.position;
         const auto style = flowStyle(sheet, node);
-        auto *item = new NodeItem(NodeItem::displayTitle(node), flowFont(style), nullptr,
-                                  node.iconId.value_or(QString()), style, node.imagePng);
-        item->setNodeId(node.id);
-        item->enableAddHandle();
-        item->setFlag(QGraphicsItem::ItemIsSelectable);
+        auto *item = canvasItem(node, flowFont(style), style);
         item->setPos(node.position);
-        m_scene->addItem(item);
-        m_nodeItems.insert(node.id, item);
+        if (existed && m_view->isVisible() && !m_keepCanvasView && !m_canvasTitleEdit &&
+            sheet.nodes.size() <= 120 && oldPosition != node.position)
+            moves.insert(item, oldPosition - node.position);
+        bool hasPorts = false;
+        for (auto *child : item->childItems())
+            hasPorts |= child->data(kPortRole).isValid();
+        if (hasPorts)
+            continue;
         for (const auto &port : {"left", "right", "top", "bottom"})
         {
             const QPointF point = item->mapFromScene(anchor(item, port));
@@ -447,6 +453,8 @@ void MainWindow::rebuildFlowCanvas(const FlowSheet &sheet)
             handle->setZValue(2);
         }
     }
+    discardUnusedNodes(QSet<ID>(sheet.nodes.keyBegin(), sheet.nodes.keyEnd()));
+    m_motion->moveNodes(std::move(moves), [this, sheet] { drawFlowEdges(sheet); });
     drawFlowEdges(sheet);
     drawCanvasImages();
     if (sheet.nodes.isEmpty())
@@ -1048,6 +1056,20 @@ bool MainWindow::handleFlowEvent(QObject *watched, QEvent *event)
         {
             const ID id = node->nodeId();
             m_flowPendingNodeId.clear();
+            if (mouse->modifiers().testFlag(Qt::ControlModifier))
+            {
+                if (m_multiSelection.isEmpty() && !m_selectedNodeId.isEmpty())
+                    m_multiSelection.insert(m_selectedNodeId);
+                if (m_multiSelection.contains(id))
+                    m_multiSelection.remove(id);
+                else
+                    m_multiSelection.insert(id);
+                m_selectedNodeId = m_multiSelection.isEmpty() ? ID{} : *m_multiSelection.cbegin();
+                syncCanvasSelection();
+                updateStatusLine();
+                return true;
+            }
+            m_multiSelection.clear();
             {
                 const QScopedValueRollback<bool> preserve(m_keepCanvasView, true);
                 selectNode(id);

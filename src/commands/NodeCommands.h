@@ -55,6 +55,8 @@ public:
     std::variant<ID, AppError> addChild(const ID &sheetId, const ID &parentId, const QString &title,
                                         const std::optional<QPointF> &position = std::nullopt);
 
+    std::variant<bool, AppError> setCollapsed(const ID &sheetId, const ID &nodeId, bool collapsed);
+
     // 位置写入只影响画面；批量一次提交，空集合/相同坐标不入历史。
     std::variant<bool, AppError> setPositions(const ID &sheetId,
                                               const QMap<ID, QPointF> &positions);

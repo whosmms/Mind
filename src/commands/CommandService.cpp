@@ -33,6 +33,30 @@ std::variant<bool, AppError> CommandService::applyEdit(const QString& label, Edi
     return true;
 }
 
+std::variant<bool, AppError> CommandService::recordReview(const ID &cardId, const QString &status,
+                                                          QDateTime reviewedAt, int intervalDays)
+{
+    if (status != "review" && status != "mastered")
+        return AppError{"INVALID_ARGUMENT", QStringLiteral("无效的复习状态")};
+    auto candidate = m_document->snapshot();
+    for (auto &card : candidate.cards)
+    {
+        if (card.id != cardId)
+            continue;
+        card.status = status;
+        card.lastReviewedAt = reviewedAt;
+        card.reviewIntervalDays = intervalDays;
+        const auto problems = ProjectValidator::validate(candidate);
+        if (!problems.isEmpty())
+            return problems.first();
+        m_document->m_studyProgress.insert(cardId, {status, reviewedAt, intervalDays});
+        m_document->applySnapshot(std::move(candidate));
+        m_document->notifyChanged();
+        return true;
+    }
+    return AppError{"NOT_FOUND", QStringLiteral("复习卡片不存在")};
+}
+
 bool CommandService::canUndo() const {
     return m_stack.canUndo();
 }

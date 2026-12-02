@@ -1,0 +1,58 @@
+#pragma once
+#include <QIcon>
+namespace lingya
+{
+enum class Glyph
+{
+    Leaf,
+    File,
+    Open,
+    Save,
+    Export,
+    Add,
+    Branch,
+    Sibling,
+    Edit,
+    Delete,
+    Undo,
+    Redo,
+    Copy,
+    Cut,
+    Paste,
+    Link,
+    Frame,
+    Note,
+    Tag,
+    Style,
+    Fit,
+    Locate,
+    ZoomIn,
+    ZoomOut,
+    Outline,
+    Task,
+    Review,
+    Check,
+    Flow,
+    Account,
+    Templates,
+    Search,
+    Relation,
+    Edge,
+    Grid,
+    Presentation,
+    Comment,
+    Image,
+    NodeImage,
+    Cards,
+    Panel,
+    Table,
+    TaskEdit,
+    NewTask,
+    FlowProperties,
+    AI,
+    Draft,
+    Sheet,
+    Fold
+};
+QIcon chromeIcon(Glyph glyph);
+} // namespace lingya

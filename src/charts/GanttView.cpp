@@ -99,9 +99,23 @@ void addDependency(QGraphicsScene* scene, const QVector<GanttBar>& bars, const G
 }  // namespace
 
 GanttView::GanttView(QWidget* parent) : QGraphicsView(parent) {
+    setAlignment(Qt::AlignLeft | Qt::AlignTop);
     setScene(new QGraphicsScene(this));
     setRenderHint(QPainter::Antialiasing, true);
     setBackgroundBrush(pageBackground());
+}
+
+void GanttView::drawForeground(QPainter *painter, const QRectF &)
+{
+    const qreal top = mapToScene(viewport()->rect().topLeft()).y();
+    if (top <= 0 || !m_rangeStart.isValid())
+        return;
+    // 复用场景里的原始日期轴；视口滚动只增加显示层，导出仍只有一份表头。
+    const QRectF area = mapToScene(viewport()->rect()).boundingRect();
+    const QRectF dest(area.left(), top, area.width(), kAxisHeight);
+    painter->fillRect(dest, pageBackground());
+    scene()->render(painter, dest, QRectF(area.left(), 0, area.width(), kAxisHeight),
+                    Qt::IgnoreAspectRatio);
 }
 
 void GanttView::setTasks(const QVector<Task>& tasks) {
@@ -175,9 +189,9 @@ void GanttView::rebuild() {
     // 时间轴刻度：每月边界画主线+年月，按天画浅色分隔线与日号
     if (result.rangeStart.isValid() && result.totalWidth > 0) {
         QFont dayFont;
-        dayFont.setPointSize(7);
+        dayFont.setPixelSize(11);
         QFont monthFont;
-        monthFont.setPointSize(8);
+        monthFont.setPointSize(10);
         monthFont.setBold(true);
         // 竖线起点跟着字体走：字号调大时自动下移，不会穿字（原先写死 22，乙 §54 反证 12pt 即穿）
         const qreal monthLineTopY = monthLineTop(monthFont);

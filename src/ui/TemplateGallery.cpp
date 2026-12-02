@@ -5,12 +5,16 @@
 #include <QDialogButtonBox>
 #include <QGridLayout>
 #include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QShortcut>
 #include <QTabWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <algorithm>
 namespace lingya
 {
 QIcon TemplateGallery::preview(const QString &id)
@@ -178,6 +182,7 @@ TemplateGallery::TemplateGallery(bool allowStructure, QWidget *parent) : QDialog
         for (int i = 0; i < codes.size(); ++i)
         {
             auto *button = new QPushButton(names[i], this);
+            button->setAutoDefault(false);
             button->setObjectName("applyStructure_" + codes[i]);
             row->addWidget(button);
             connect(button, &QPushButton::clicked, this,
@@ -195,11 +200,33 @@ TemplateGallery::TemplateGallery(bool allowStructure, QWidget *parent) : QDialog
                    this);
     caption->setWordWrap(true);
     layout->addWidget(caption);
+    auto *search = new QLineEdit(this);
+    search->setObjectName("templateSearch");
+    search->setAccessibleName(QStringLiteral("搜索全部模板"));
+    search->setPlaceholderText(QStringLiteral("搜索模板名称、类型或用途"));
+    search->setClearButtonEnabled(true);
+    layout->addWidget(search);
     auto *tabs = new QTabWidget(this);
     tabs->setObjectName("templateKinds");
     layout->addWidget(tabs, 1);
     const QStringList kinds{"mindmap", "fishbone", "flowchart", "gantt"},
         names{"思维导图", "鱼骨图", "流程图", "甘特图"};
+    auto *matches = new QListWidget(this);
+    matches->setObjectName("templateMatches");
+    matches->setAccessibleName(QStringLiteral("匹配的模板"));
+    matches->setIconSize(QSize(96, 44));
+    matches->setSelectionMode(QAbstractItemView::SingleSelection);
+    matches->setUniformItemSizes(true);
+    layout->addWidget(matches, 1);
+    matches->hide();
+    auto *empty = new QLabel(
+        QStringLiteral("没有匹配的模板。可以换个关键词，或清空搜索查看全部模板。"), this);
+    empty->setObjectName("templateSearchEmpty");
+    empty->setAlignment(Qt::AlignCenter);
+    empty->setWordWrap(true);
+    layout->addWidget(empty, 1);
+    empty->hide();
+    const auto entries = TemplateLibrary::entries();
     for (int type = 0; type < kinds.size(); ++type)
     {
         auto *scroll = new QScrollArea(tabs);
@@ -208,7 +235,7 @@ TemplateGallery::TemplateGallery(bool allowStructure, QWidget *parent) : QDialog
         auto *grid = new QGridLayout(page);
         grid->setAlignment(Qt::AlignTop);
         int at = 0;
-        for (const auto &info : TemplateLibrary::entries())
+        for (const auto &info : entries)
             if (info.kind == kinds[type])
             {
                 auto *button = new QToolButton(page);
@@ -216,7 +243,13 @@ TemplateGallery::TemplateGallery(bool allowStructure, QWidget *parent) : QDialog
                 button->setProperty("templateCard", true);
                 button->setText(info.title);
                 button->setToolTip(info.description);
-                button->setIcon(preview(info.id));
+                const auto icon = preview(info.id);
+                button->setIcon(icon);
+                auto *match = new QListWidgetItem(icon,
+                                                  info.title + QStringLiteral("  ·  ") +
+                                                      names[type] + "\n" + info.description,
+                                                  matches);
+                match->setData(Qt::UserRole, info.id);
                 button->setIconSize(QSize(180, 84));
                 button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
                 button->setMinimumHeight(124);
@@ -234,7 +267,50 @@ TemplateGallery::TemplateGallery(bool allowStructure, QWidget *parent) : QDialog
         scroll->setWidget(page);
         tabs->addTab(scroll, names[type]);
     }
+    connect(search, &QLineEdit::textChanged, this,
+            [=](const QString &text)
+            {
+                const auto words = text.simplified().split(' ', Qt::SkipEmptyParts);
+                tabs->setVisible(words.isEmpty());
+                QListWidgetItem *first = nullptr;
+                for (int i = 0; i < matches->count(); ++i)
+                {
+                    auto *item = matches->item(i);
+                    const bool found =
+                        std::all_of(words.cbegin(), words.cend(), [item](const QString &word)
+                                    { return item->text().contains(word, Qt::CaseInsensitive); });
+                    item->setHidden(!found);
+                    if (found && !first)
+                        first = item;
+                }
+                matches->setCurrentItem(first);
+                matches->setVisible(!words.isEmpty() && first);
+                empty->setVisible(!words.isEmpty() && !first);
+                if (first && !words.isEmpty())
+                    matches->scrollToItem(first);
+            });
+    const auto choose = [this, matches](QListWidgetItem *item)
+    {
+        if (item && matches->isVisible() && !item->isHidden())
+        {
+            templateId = item->data(Qt::UserRole).toString();
+            accept();
+        }
+    };
+    connect(matches, &QListWidget::itemClicked, this, choose);
+    connect(matches, &QListWidget::itemActivated, this, choose);
+    connect(search, &QLineEdit::returnPressed, this, [=] { choose(matches->currentItem()); });
+    auto *down = new QShortcut(QKeySequence(Qt::Key_Down), search);
+    down->setContext(Qt::WidgetShortcut);
+    connect(down, &QShortcut::activated, this,
+            [matches]
+            {
+                if (matches->isVisible())
+                    matches->setFocus();
+            });
+    search->setFocus();
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, this);
+    buttons->button(QDialogButtonBox::Cancel)->setAutoDefault(false);
     buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);

@@ -1649,6 +1649,19 @@ std::variant<ID, AppError> NodeCommands::pasteFragment(const ID& sheetId, const 
     return firstRootId;
 }
 
+std::variant<bool, AppError> NodeCommands::setCollapsed(const ID &sheetId, const ID &nodeId,
+                                                        bool collapsed)
+{
+    const auto *sheet = findTree(m_document->project(), sheetId);
+    if (!sheet || !sheet->nodes.contains(nodeId))
+        return AppError{"NOT_FOUND", QStringLiteral("主题不存在")};
+    if (sheet->nodes.value(nodeId).collapsed == collapsed)
+        return true;
+    return m_commands->applyEdit(
+        collapsed ? QStringLiteral("折叠分支") : QStringLiteral("展开分支"),
+        [=](Project &project) { findTree(project, sheetId)->nodes[nodeId].collapsed = collapsed; });
+}
+
 std::variant<bool, AppError> NodeCommands::setPositions(const ID &sheetId,
                                                         const QMap<ID, QPointF> &positions)
 {

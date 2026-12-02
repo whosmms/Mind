@@ -1,9 +1,11 @@
 #include "app/MainWindow.h"
+#include "graphics/ActionIcon.h"
 
 #include "app/StyleChoices.h"
 #include "charts/GanttView.h"
 #include "document/ProjectDocument.h"
 #include "graphics/NodeItem.h"
+#include "ui/CommandSearch.h"
 #include <QAction>
 #include <QComboBox>
 #include <QDockWidget>
@@ -36,234 +38,8 @@ namespace lingya
 {
 namespace
 {
-enum class Glyph
-{
-    Leaf,
-    File,
-    Save,
-    Add,
-    Branch,
-    Sibling,
-    Edit,
-    Delete,
-    Undo,
-    Redo,
-    Copy,
-    Cut,
-    Paste,
-    Link,
-    Frame,
-    Note,
-    Tag,
-    Style,
-    Fit,
-    Locate,
-    ZoomIn,
-    ZoomOut,
-    Outline,
-    Task,
-    Review,
-    Check,
-    Flow,
-    Account
-};
-
-// 用Qt画笔生成多倍率图标，不依赖QtSvg、字体图标或外部图标引擎。
-QIcon chromeIcon(Glyph glyph)
-{
-    QIcon icon;
-    for (int scale : {1, 2, 3})
-        for (bool disabled : {false, true})
-        {
-            QPixmap pixmap(24 * scale, 24 * scale);
-            pixmap.setDevicePixelRatio(scale);
-            pixmap.fill(Qt::transparent);
-            QPainter p(&pixmap);
-            p.setRenderHint(QPainter::Antialiasing);
-            p.setPen(QPen(QColor(disabled ? "#A4B1A9" : "#247A62"), 1.7, Qt::SolidLine,
-                          Qt::RoundCap, Qt::RoundJoin));
-            const auto line = [&p](qreal x1, qreal y1, qreal x2, qreal y2)
-            { p.drawLine(QPointF(x1, y1), QPointF(x2, y2)); };
-            switch (glyph)
-            {
-                case Glyph::Account:
-                {
-                    p.drawEllipse(QRectF(8.5, 3, 7, 7));
-                    QPainterPath shoulders;
-                    shoulders.moveTo(4.5, 20);
-                    shoulders.cubicTo(4.5, 10.5, 19.5, 10.5, 19.5, 20);
-                    p.drawPath(shoulders);
-                    break;
-                }
-                case Glyph::Leaf:
-                {
-                    QPainterPath leaf;
-                    leaf.moveTo(12, 20);
-                    leaf.cubicTo(2, 18, 2, 9, 3, 6);
-                    leaf.cubicTo(12, 6, 14, 12, 12, 20);
-                    leaf.moveTo(12, 15);
-                    leaf.cubicTo(12, 6, 17, 3, 22, 3);
-                    leaf.cubicTo(22, 11, 18, 15, 12, 15);
-                    p.setBrush(QColor(disabled ? "#DDE6DF" : "#DDF2E7"));
-                    p.drawPath(leaf);
-                    line(12, 22, 12, 13);
-                    break;
-                }
-                case Glyph::Save:
-                    p.drawRoundedRect(QRectF(4, 3, 16, 18), 2, 2);
-                    p.drawRect(QRectF(8, 3, 8, 6));
-                    p.drawRect(QRectF(8, 14, 8, 7));
-                    break;
-                case Glyph::Add:
-                    p.drawRoundedRect(QRectF(3, 3, 18, 18), 3, 3);
-                    line(12, 7, 12, 17);
-                    line(7, 12, 17, 12);
-                    break;
-                case Glyph::Branch:
-                case Glyph::Sibling:
-                    p.drawRoundedRect(QRectF(2, 8, 7, 8), 2, 2);
-                    line(9, 12, 13, 12);
-                    line(13, 5, 13, 19);
-                    line(13, 5, 16, 5);
-                    line(13, 19, 16, 19);
-                    p.drawRoundedRect(QRectF(16, 2, 6, 6), 1, 1);
-                    if (glyph == Glyph::Sibling)
-                        p.drawRoundedRect(QRectF(16, 16, 6, 6), 1, 1);
-                    else
-                    {
-                        line(16, 19, 22, 19);
-                        line(19, 16, 19, 22);
-                    }
-                    break;
-                case Glyph::Edit:
-                    line(5, 16, 16, 5);
-                    line(16, 5, 20, 9);
-                    line(20, 9, 9, 20);
-                    line(9, 20, 4, 21);
-                    line(4, 21, 5, 16);
-                    line(13, 8, 17, 12);
-                    break;
-                case Glyph::Delete:
-                    line(4, 6, 20, 6);
-                    line(9, 3, 15, 3);
-                    p.drawRoundedRect(QRectF(6, 6, 12, 15), 2, 2);
-                    line(10, 10, 10, 17);
-                    line(14, 10, 14, 17);
-                    break;
-                case Glyph::Undo:
-                case Glyph::Redo:
-                {
-                    line(8, 4, 3, 9);
-                    line(3, 9, 8, 14);
-                    QPainterPath curve;
-                    curve.moveTo(3, 9);
-                    curve.lineTo(12, 9);
-                    curve.cubicTo(23, 9, 23, 20, 12, 20);
-                    p.drawPath(curve);
-                    break;
-                }
-                case Glyph::Copy:
-                    p.drawRoundedRect(QRectF(3, 3, 13, 14), 2, 2);
-                    p.drawRoundedRect(QRectF(8, 8, 13, 14), 2, 2);
-                    break;
-                case Glyph::Cut:
-                    p.drawEllipse(QRectF(3, 14, 6, 6));
-                    p.drawEllipse(QRectF(15, 14, 6, 6));
-                    line(7, 15, 19, 3);
-                    line(17, 15, 5, 3);
-                    break;
-                case Glyph::Paste:
-                    p.drawRoundedRect(QRectF(5, 5, 14, 17), 2, 2);
-                    p.drawRoundedRect(QRectF(8, 2, 8, 6), 2, 2);
-                    line(9, 13, 15, 13);
-                    line(9, 17, 15, 17);
-                    break;
-                case Glyph::Link:
-                    p.translate(12, 12);
-                    p.rotate(-35);
-                    p.drawRoundedRect(QRectF(-10, -3.5, 12, 7), 3.5, 3.5);
-                    p.drawRoundedRect(QRectF(-2, -3.5, 12, 7), 3.5, 3.5);
-                    break;
-                case Glyph::Frame:
-                    p.setPen(QPen(p.pen().color(), 1.7, Qt::DashLine));
-                    p.drawRoundedRect(QRectF(3, 4, 18, 16), 3, 3);
-                    break;
-                case Glyph::Tag:
-                    line(3, 3, 12, 3);
-                    line(12, 3, 22, 13);
-                    line(22, 13, 13, 22);
-                    line(13, 22, 3, 12);
-                    line(3, 12, 3, 3);
-                    p.drawEllipse(QPointF(8, 8), 1.4, 1.4);
-                    break;
-                case Glyph::Style:
-                    p.drawEllipse(QRectF(3, 3, 18, 18));
-                    p.setBrush(p.pen().color());
-                    for (const QPointF point : {QPointF(8, 8), QPointF(15, 7), QPointF(17, 13)})
-                        p.drawEllipse(point, 1, 1);
-                    break;
-                case Glyph::Fit:
-                case Glyph::Locate:
-                    for (int i = 0; i < 4; ++i)
-                    {
-                        line(4, 9, 4, 4);
-                        line(4, 4, 9, 4);
-                        p.translate(12, 12);
-                        p.rotate(90);
-                        p.translate(-12, -12);
-                    }
-                    if (glyph == Glyph::Locate)
-                        p.drawEllipse(QPointF(12, 12), 3, 3);
-                    break;
-                case Glyph::ZoomIn:
-                case Glyph::ZoomOut:
-                    p.drawEllipse(QRectF(3, 3, 13, 13));
-                    line(15, 15, 21, 21);
-                    line(6, 9.5, 13, 9.5);
-                    if (glyph == Glyph::ZoomIn)
-                        line(9.5, 6, 9.5, 13);
-                    break;
-                case Glyph::Outline:
-                    for (int i = 0; i < 3; ++i)
-                    {
-                        line(3, 6 + i * 6, 5, 6 + i * 6);
-                        line(9, 6 + i * 6, 21, 6 + i * 6);
-                    }
-                    break;
-                case Glyph::Task:
-                case Glyph::Check:
-                    p.drawRoundedRect(QRectF(3, 3, 18, 18), 3, 3);
-                    line(7, 12, 11, 16);
-                    line(11, 16, 18, 8);
-                    break;
-                case Glyph::Review:
-                    p.drawRoundedRect(QRectF(4, 5, 16, 16), 2, 2);
-                    line(8, 2, 8, 8);
-                    line(16, 2, 16, 8);
-                    line(4, 11, 20, 11);
-                    line(9, 16, 15, 16);
-                    break;
-                case Glyph::Flow:
-                    p.drawRoundedRect(QRectF(3, 3, 8, 6), 2, 2);
-                    p.drawRoundedRect(QRectF(13, 15, 8, 6), 2, 2);
-                    line(7, 9, 7, 18);
-                    line(7, 18, 13, 18);
-                    break;
-                case Glyph::File:
-                case Glyph::Note:
-                    p.drawRoundedRect(QRectF(4, 2, 16, 20), 2, 2);
-                    line(8, 8, 16, 8);
-                    line(8, 12, 16, 12);
-                    line(8, 16, 13, 16);
-                    break;
-            }
-            p.end();
-            if (glyph == Glyph::Redo)
-                pixmap = QPixmap::fromImage(pixmap.toImage().mirrored(true, false));
-            icon.addPixmap(pixmap, disabled ? QIcon::Disabled : QIcon::Normal);
-        }
-    return icon;
-}
+constexpr int kNarrowRibbonWidth = 1120;
+constexpr int kFullRibbonMinimumHeight = 132;
 
 QToolButton *actionButton(QAction *action, const QString &label, Glyph glyph, QWidget *parent,
                           bool compact = false)
@@ -301,6 +77,64 @@ struct ToolSpec
     Glyph icon;
 };
 
+QList<SearchableCommand> availableCommands(QTabWidget *tabs, const QList<QMenu *> &menus,
+                                           QMenu *recentFiles, bool home)
+{
+    QList<SearchableCommand> commands;
+    QSet<QAction *> seen;
+    const auto append = [&](QAction *action, const QString &path, const QString &alias = {})
+    {
+        if (!action || action->isSeparator() || !action->isVisible() || !action->isEnabled() ||
+            seen.contains(action))
+            return;
+        seen.insert(action);
+        commands.append({action, path, alias});
+    };
+    // 优先提供正在浏览的功能区，再列出其他可见页，窄窗折入「更多」的动作同样可用。
+    if (!home)
+        for (int offset = 0; offset < tabs->count(); ++offset)
+        {
+            const int page = (tabs->currentIndex() + offset) % tabs->count();
+            if (!tabs->isTabVisible(page))
+                continue;
+            for (auto *group : tabs->widget(page)->findChildren<QFrame *>())
+            {
+                if (!group->property("ribbonGroup").toBool())
+                    continue;
+                const auto path =
+                    tabs->tabText(page) + QStringLiteral(" › ") + group->accessibleName();
+                for (auto *button : group->findChildren<QToolButton *>())
+                    append(button->defaultAction(), path, button->text());
+            }
+        }
+    const auto visit = [&](auto &&self, QMenu *menu, const QString &path, bool fileMenu) -> void
+    {
+        for (auto *action : menu->actions())
+        {
+            if (!action->isVisible() || !action->isEnabled())
+                continue;
+            if (auto *child = action->menu())
+            {
+                if (child != recentFiles)
+                    self(self, child, path + QStringLiteral(" › ") + commandCaption(child->title()),
+                         fileMenu);
+            }
+            else if (!home || fileMenu || !action->objectName().isEmpty())
+                append(action, path);
+        }
+    };
+    for (auto *menu : menus)
+    {
+        const bool fileMenu = menu == menus.first();
+        const auto title = commandCaption(menu->title());
+        const auto path = fileMenu ? title
+                          : home   ? QStringLiteral("首页")
+                                   : QStringLiteral("更多 › ") + title;
+        visit(visit, menu, path, fileMenu);
+    }
+    return commands;
+}
+
 void fitRibbonGroups(QTabWidget *tabs)
 {
     auto *page = qobject_cast<QScrollArea *>(tabs->currentWidget());
@@ -310,6 +144,7 @@ void fitRibbonGroups(QTabWidget *tabs)
     }
     auto *layout = qobject_cast<QHBoxLayout *>(page->widget()->layout());
     const bool iconOnly = tabs->property("iconOnly").toBool();
+    const bool narrow = tabs->window()->width() < kNarrowRibbonWidth;
     int remaining = page->viewport()->width() - layout->contentsMargins().left() -
                     layout->contentsMargins().right();
     for (int i = 0; i < layout->count(); ++i)
@@ -321,8 +156,8 @@ void fitRibbonGroups(QTabWidget *tabs)
         }
         const int width = group->sizeHint().width() + layout->spacing();
         // 文件命令已有独立入口，窄窗先为主题编辑和历史留空间。
-        const bool visible =
-            !iconOnly || (!group->property("ribbonFiles").toBool() && width <= remaining);
+        const bool visible = !iconOnly || ((!narrow || !group->property("ribbonFiles").toBool()) &&
+                                           width <= remaining);
         group->setVisible(visible);
         if (visible)
         {
@@ -424,9 +259,12 @@ void MainWindow::buildEditorChrome()
     brandLayout->addWidget(name);
     row->addWidget(brand);
     auto *tabs = new QTabWidget(shell);
+    m_ribbonTabs = tabs;
     tabs->setObjectName("ribbonTabs");
-    tabs->setDocumentMode(true);
+    tabs->tabBar()->setExpanding(false);
+    tabs->tabBar()->setDrawBase(false);
     tabs->setMinimumWidth(0);
+    tabs->setMinimumHeight(kFullRibbonMinimumHeight);
     row->addWidget(tabs, 1);
     connect(tabs, &QTabWidget::currentChanged, tabs,
             [tabs] { QTimer::singleShot(0, tabs, [tabs] { fitRibbonGroups(tabs); }); });
@@ -455,21 +293,60 @@ void MainWindow::buildEditorChrome()
                 addAction(command);
         }
     }
+    auto commandMenus = categories;
+    commandMenus.prepend(qobject_cast<QMenu *>(findChild<QAction *>("newProject")->parent()));
+    auto *findCommand = menuBar()->addAction(QStringLiteral("查找命令…"));
+    findCommand->setObjectName("showCommandSearch");
+    findCommand->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+P")));
+    connect(findCommand, &QAction::triggered, this,
+            [this, tabs, commandMenus, findCommand]
+            {
+                QPointer<QAction> chosen;
+                {
+                    CommandSearch dialog(
+                        availableCommands(tabs, commandMenus, m_recentMenu, m_homeVisible),
+                        findCommand->shortcut(), this);
+                    if (dialog.exec() == QDialog::Accepted)
+                        chosen = dialog.selected();
+                }
+                if (chosen && chosen->isEnabled() && chosen->isVisible())
+                    chosen->trigger();
+            });
+    auto *compactRibbon = new QAction(QStringLiteral("紧凑功能区"), tabs);
+    compactRibbon->setObjectName("compactRibbon");
+    compactRibbon->setCheckable(true);
+    connect(compactRibbon, &QAction::toggled, this,
+            [this, tabs](bool checked)
+            {
+                tabs->setProperty("preferCompact", checked);
+                resizeEditorChrome();
+            });
     connect(moreMenu, &QMenu::aboutToShow, this,
-            [tabs, moreMenu, categories]
+            [tabs, moreMenu, categories, compactRibbon]
             {
                 moreMenu->clear();
                 if (tabs->property("iconOnly").toBool())
                 {
-                    auto *current = tabs->currentWidget();
-                    moreMenu->addSection(tabs->tabText(tabs->currentIndex()));
-                    for (auto *button : current->findChildren<QToolButton *>())
-                        if (auto *action = button->defaultAction())
-                            moreMenu->addAction(action);
-                    moreMenu->addSeparator();
+                    fitRibbonGroups(tabs);
+                    for (auto *box : tabs->currentWidget()->findChildren<QFrame *>())
+                    {
+                        if (!box->property("ribbonGroup").toBool() || !box->isHidden())
+                            continue;
+                        moreMenu->addSection(box->accessibleName());
+                        for (auto *button : box->findChildren<QToolButton *>())
+                            if (auto *action = button->defaultAction())
+                                moreMenu->addAction(action);
+                    }
+                    if (!moreMenu->isEmpty())
+                        moreMenu->addSeparator();
                 }
                 for (auto *category : categories)
                     moreMenu->addMenu(category);
+                if (tabs->window()->width() >= kNarrowRibbonWidth)
+                {
+                    moreMenu->addSeparator();
+                    moreMenu->addAction(compactRibbon);
+                }
             });
 
     const auto page = [tabs](const QString &title)
@@ -493,6 +370,7 @@ void MainWindow::buildEditorChrome()
     {
         auto *box = new QFrame;
         box->setProperty("ribbonGroup", true);
+        box->setAccessibleName(title);
         box->setProperty("ribbonFiles", title == QStringLiteral("文件"));
         auto *column = new QVBoxLayout(box);
         column->setContentsMargins(8, 2, 8, 0);
@@ -505,6 +383,7 @@ void MainWindow::buildEditorChrome()
                 buttons->addWidget(button);
         column->addLayout(buttons);
         auto *caption = new QLabel(title, box);
+        caption->setObjectName("ribbonGroupCaption");
         caption->setProperty("secondary", true);
         caption->setAlignment(Qt::AlignCenter);
         column->addWidget(caption);
@@ -513,9 +392,9 @@ void MainWindow::buildEditorChrome()
     auto *start = page(QStringLiteral("开始"));
     group(start, QStringLiteral("文件"),
           {{"newProject", QStringLiteral("新建"), Glyph::File},
-           {"openProject", QStringLiteral("打开"), Glyph::File},
+           {"openProject", QStringLiteral("打开"), Glyph::Open},
            {"saveProject", QStringLiteral("保存"), Glyph::Save},
-           {"exportSheet", QStringLiteral("导出"), Glyph::Save}});
+           {"exportSheet", QStringLiteral("导出"), Glyph::Export}});
     group(start, QStringLiteral("主题"),
           {{"addChildTopic", QStringLiteral("子主题"), Glyph::Branch},
            {"addSiblingTopic", QStringLiteral("同级"), Glyph::Sibling},
@@ -529,24 +408,24 @@ void MainWindow::buildEditorChrome()
           {{"undoEdit", QStringLiteral("撤销"), Glyph::Undo},
            {"redoEdit", QStringLiteral("重做"), Glyph::Redo}});
     group(start, QStringLiteral("结构"),
-          {{"showTemplateGallery", QStringLiteral("模板"), Glyph::Frame}});
+          {{"showTemplateGallery", QStringLiteral("模板"), Glyph::Templates}});
     group(start, QStringLiteral("查找"),
-          {{"showSearch", QStringLiteral("查找替换"), Glyph::Locate}});
+          {{"showSearch", QStringLiteral("查找替换"), Glyph::Search}});
     auto *insert = page(QStringLiteral("插入"));
     group(insert, QStringLiteral("主题信息"),
           {{"editNodeProperties", QStringLiteral("属性"), Glyph::Note},
            {"editNodeTags", QStringLiteral("标签"), Glyph::Tag},
            {"openNodeLink", QStringLiteral("链接"), Glyph::Link}});
     group(insert, QStringLiteral("关系与分组"),
-          {{"editRelations", QStringLiteral("关系线"), Glyph::Link},
+          {{"editRelations", QStringLiteral("关系线"), Glyph::Relation},
            {"editAnnotations", QStringLiteral("外框概要"), Glyph::Frame},
-           {"editComments", QStringLiteral("批注"), Glyph::Note}});
+           {"editComments", QStringLiteral("批注"), Glyph::Comment}});
     group(insert, QStringLiteral("图片"),
-          {{"insertCanvasImage", QStringLiteral("画布图片"), Glyph::File},
-           {"insertNodeImageAction", QStringLiteral("节点图片"), Glyph::File}});
+          {{"insertCanvasImage", QStringLiteral("画布图片"), Glyph::Image},
+           {"insertNodeImageAction", QStringLiteral("节点图片"), Glyph::NodeImage}});
     group(insert, QStringLiteral("任务与复习"),
           {{"linkSelectedTask", QStringLiteral("设为任务"), Glyph::Task},
-           {"addReviewCard", QStringLiteral("复习卡片"), Glyph::Review}});
+           {"addReviewCard", QStringLiteral("复习卡片"), Glyph::Cards}});
 
     auto *propertyDock = new QDockWidget(QStringLiteral("属性"), this);
     propertyDock->setObjectName("propertyDock");
@@ -613,7 +492,7 @@ void MainWindow::buildEditorChrome()
     section(content, QStringLiteral("其他属性"), "nodeContentSummary", {});
     section(content, QStringLiteral("标签与批注"), "nodeTagsSummary",
             {{"editNodeTags", QStringLiteral("编辑标签"), Glyph::Tag},
-             {"editComments", QStringLiteral("查看批注"), Glyph::Note}});
+             {"editComments", QStringLiteral("查看批注"), Glyph::Comment}});
     auto *tasks = propertyPage(QStringLiteral("任务"));
     auto *editPropertyTask = new QAction(QStringLiteral("编辑属性栏任务…"), this);
     editPropertyTask->setObjectName("editPropertyTask");
@@ -627,7 +506,7 @@ void MainWindow::buildEditorChrome()
             });
     section(tasks, QStringLiteral("所选任务"), "nodeTaskSummary",
             {{"linkSelectedTask", QStringLiteral("设为任务"), Glyph::Task},
-             {"editPropertyTask", QStringLiteral("编辑任务"), Glyph::Edit}});
+             {"editPropertyTask", QStringLiteral("编辑任务"), Glyph::TaskEdit}});
     propertyDock->setWidget(property);
     addDockWidget(Qt::RightDockWidgetArea, propertyDock);
     auto *toggleProperty = propertyDock->toggleViewAction();
@@ -644,30 +523,30 @@ void MainWindow::buildEditorChrome()
            {"zoomOut", QStringLiteral("缩小"), Glyph::ZoomOut}});
     group(view, QStringLiteral("面板"),
           {{"toggleOutline", QStringLiteral("大纲"), Glyph::Outline},
-           {"toggleProperties", QStringLiteral("属性"), Glyph::Style},
-           {"toggleTasks", QStringLiteral("任务表"), Glyph::Task},
+           {"toggleProperties", QStringLiteral("属性"), Glyph::Panel},
+           {"toggleTasks", QStringLiteral("任务表"), Glyph::Table},
            {"checkProject", QStringLiteral("检查"), Glyph::Check}});
     group(view, QStringLiteral("学习"),
           {{"showReviewCards", QStringLiteral("复习"), Glyph::Review},
-           {"managePresentation", QStringLiteral("讲解"), Glyph::Review}});
+           {"managePresentation", QStringLiteral("讲解"), Glyph::Presentation}});
     auto *flow = page(QStringLiteral("流程"));
     group(flow, QStringLiteral("流程图"),
           {{"addFlowNode", QStringLiteral("新节点"), Glyph::Add},
-           {"editFlowNode", QStringLiteral("节点属性"), Glyph::Edit},
-           {"editFlowEdges", QStringLiteral("有向连线"), Glyph::Link},
+           {"editFlowNode", QStringLiteral("节点属性"), Glyph::FlowProperties},
+           {"editFlowEdges", QStringLiteral("有向连线"), Glyph::Edge},
            {"layoutFlow", QStringLiteral("自动布局"), Glyph::Flow},
-           {"flowSnap", QStringLiteral("网格吸附"), Glyph::Frame}});
+           {"flowSnap", QStringLiteral("网格吸附"), Glyph::Grid}});
     auto *gantt = page(QStringLiteral("任务"));
     group(gantt, QStringLiteral("甘特图"),
-          {{"newTask", QStringLiteral("新建任务"), Glyph::Add},
-           {"editTaskProperties", QStringLiteral("任务属性"), Glyph::Edit},
-           {"toggleTasks", QStringLiteral("任务表"), Glyph::Task},
+          {{"newTask", QStringLiteral("新建任务"), Glyph::NewTask},
+           {"editTaskProperties", QStringLiteral("任务属性"), Glyph::TaskEdit},
+           {"toggleTasks", QStringLiteral("任务表"), Glyph::Table},
            {"checkProject", QStringLiteral("检查"), Glyph::Check}});
     auto *creation = page(QStringLiteral("创作"));
     group(creation, QStringLiteral("辅助创作"),
-          {{"showAiWorkspace", QStringLiteral("AI创作"), Glyph::Branch},
-           {"manageDrafts", QStringLiteral("文字稿"), Glyph::Note},
-           {"exportSheet", QStringLiteral("导出"), Glyph::Save}});
+          {{"showAiWorkspace", QStringLiteral("AI创作"), Glyph::AI},
+           {"manageDrafts", QStringLiteral("文字稿"), Glyph::Draft},
+           {"exportSheet", QStringLiteral("导出"), Glyph::Export}});
     connect(m_centralStack, &QStackedWidget::currentChanged, this,
             [this] { updateEditorChrome(); });
 
@@ -679,7 +558,7 @@ void MainWindow::buildEditorChrome()
     sheetBar->setIconSize(QSize(18, 18));
     sheetBar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     auto *create = findChild<QAction *>("createSheet");
-    create->setIcon(chromeIcon(Glyph::Add));
+    create->setIcon(chromeIcon(Glyph::Sheet));
     create->setIconText(QStringLiteral("工作表"));
     m_sheetSelector->setMinimumContentsLength(12);
     m_sheetSelector->setMaximumWidth(300);
@@ -761,7 +640,7 @@ const Task *MainWindow::selectedPropertyTask() const
 
 void MainWindow::updateEditorChrome()
 {
-    auto *tabs = findChild<QTabWidget *>("ribbonTabs");
+    auto *tabs = m_ribbonTabs;
     if (!tabs || m_chromeUpdating)
         return;
     const bool focused = m_branchFocus && !m_homeVisible && m_centralStack->currentIndex() == 0;
@@ -953,29 +832,45 @@ void MainWindow::resizeEditorChrome()
             dock->show();
         }
     }
-    auto *tabs = findChild<QTabWidget *>("ribbonTabs");
+    auto *tabs = m_ribbonTabs;
     auto *zoom = findChild<QWidget *>("canvasZoomControls");
     if (zoom)
         zoom->show();
-    const bool iconOnly = width() < 1120;
+    const bool narrow = width() < kNarrowRibbonWidth;
+    const bool iconOnly = narrow || (tabs && tabs->property("preferCompact").toBool());
     if (zoom && tabs &&
         (!tabs->property("iconOnly").isValid() || tabs->property("iconOnly").toBool() != iconOnly))
     {
         tabs->setProperty("iconOnly", iconOnly);
+        int tallestButton = 0;
         for (int i = 0; i < tabs->count(); ++i)
         {
             auto *page = qobject_cast<QScrollArea *>(tabs->widget(i));
             page->setHorizontalScrollBarPolicy(iconOnly ? Qt::ScrollBarAlwaysOff
                                                         : Qt::ScrollBarAsNeeded);
+            for (auto *caption : page->findChildren<QLabel *>("ribbonGroupCaption"))
+                caption->setVisible(!iconOnly);
             for (auto *button : page->findChildren<QToolButton *>())
             {
                 button->setToolButtonStyle(iconOnly ? Qt::ToolButtonIconOnly
                                                     : Qt::ToolButtonTextUnderIcon);
+                tallestButton = std::max(tallestButton, button->sizeHint().height());
             }
         }
-        findChild<QSlider *>("canvasZoomSlider")->setFixedWidth(iconOnly ? 72 : 108);
+        if (iconOnly)
+            tabs->setFixedHeight(tabs->tabBar()->sizeHint().height() + tallestButton + 12);
+        else
+        {
+            tabs->setMaximumHeight(QWIDGETSIZE_MAX);
+            tabs->setMinimumHeight(kFullRibbonMinimumHeight);
+        }
+    }
+    if (zoom && zoom->property("narrow") != QVariant(narrow))
+    {
+        zoom->setProperty("narrow", narrow);
+        findChild<QSlider *>("canvasZoomSlider")->setFixedWidth(narrow ? 72 : 108);
         zoom->findChild<QToolButton *>("chrome_fitTopic")
-            ->setToolButtonStyle(iconOnly ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+            ->setToolButtonStyle(narrow ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
     }
     if (tabs)
     {

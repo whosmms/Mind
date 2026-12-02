@@ -1,0 +1,29 @@
+{
+  "sourceCommit": "162604c9665b307cde72574fc279690dd9e18a1a",
+  "executableSha256": "6B5415262FF878E6EF023FA58A964B43C2B8B49251AF34E1DE6846CCDED77835",
+  "scale": "1",
+  "slots": [
+    "sproutOpensAiByClickAndKeyboard",
+    "sproutMovesAcrossMainWindow",
+    "sproutResizesAndRemembersSize",
+    "sproutVisibilityPreference",
+    "sproutPositionAndSizeMenuOnHome",
+    "sproutArrowKeysMoveWithinWindow",
+    "sproutPausedMotionSurvivesReopen",
+    "sproutTransparentAreaPassesClicks"
+  ],
+  "passed": 12,
+  "failed": 0,
+  "skipped": 0,
+  "screenshots": [
+    "01-编辑器.png",
+    "02-待机.png",
+    "03-悬停.png",
+    "04-拖动.png",
+    "05-工具栏.png",
+    "06-缩放后.png",
+    "07-右键菜单.png",
+    "08-停放位置.png",
+    "09-大小选择.png"
+  ]
+}

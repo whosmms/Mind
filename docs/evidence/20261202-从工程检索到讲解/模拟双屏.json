@@ -1,0 +1,16 @@
+{
+  "sourceCommit": "9a28e37380c0ec2dc7b762698eea3694a76e4f49",
+  "scale": 1.5,
+  "platform": "offscreen",
+  "screens": [
+    "1440x900",
+    "1280x800"
+  ],
+  "passed": 4,
+  "failed": 0,
+  "skipped": 0,
+  "screenshots": [
+    "观众屏.png",
+    "演讲者屏.png"
+  ]
+}

@@ -317,7 +317,7 @@ void TstReview::completedCountNeverExceedsTotal() {
 void TstReview::markMapsToCardStatus() {
     QCOMPARE(reviewStatusForMark(ReviewMark::Reviewed), QStringLiteral("review"));
     QCOMPARE(reviewStatusForMark(ReviewMark::Mastered), QStringLiteral("mastered"));
-    QVERIFY(reviewStatusForMark(ReviewMark::Again).isEmpty());   // 调用方保持原值
+    QCOMPARE(reviewStatusForMark(ReviewMark::Again), QStringLiteral("review"));
 }
 
 void TstReview::gradeOutcomeMatchesCurrentCard() {

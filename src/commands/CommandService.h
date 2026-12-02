@@ -37,6 +37,8 @@ public:
     // 成功返回true；校验失败返回AppError，原数据不变
     std::variant<bool, AppError> applyEdit(const QString& label, Edit edit);
 
+    std::variant<bool, AppError> recordReview(const ID &cardId, const QString &status,
+                                              QDateTime reviewedAt, int intervalDays);
     bool canUndo() const;
     bool canRedo() const;
     void undo();

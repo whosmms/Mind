@@ -48,9 +48,9 @@ private slots:
     // 自评写回
     void gradeMasteredWritesStatusAndTimestamp();
     void gradeReviewedWritesReviewStatus();
-    void gradeAgainChangesNothingAndSkipsHistory();
+    void gradeAgainResetsIntervalAndSkipsHistory();
     void gradeUnknownCardReturnsNotFound();
-    void gradeIsSingleUndoStep();
+    void gradePreservesEditHistory();
     void spacedSchedulePersistsAndRestores();
     // 卡片增删
     void addCardExtractsFrontAndBack();
@@ -85,6 +85,7 @@ void TstReviewCommands::gradeMasteredWritesStatusAndTimestamp() {
     QVERIFY(std::holds_alternative<bool>(graded));
     const ReviewCard& card = document.project().cards.first();
     QCOMPARE(card.status, QStringLiteral("mastered"));
+    QCOMPARE(card.reviewIntervalDays.value_or(0), 3);
     QVERIFY(card.lastReviewedAt.has_value());
     QVERIFY(card.lastReviewedAt->isValid());
     // 时间按UTC记录（避免跨时区出现“未来时间”或时区漂移）
@@ -120,7 +121,7 @@ void TstReviewCommands::spacedSchedulePersistsAndRestores()
     QCOMPARE(scheduled.reviewIntervalDays, std::optional<int>(30));
     QCOMPARE(ReviewService::nextIntervalDays(scheduled, ReviewMark::Mastered), 30);
     history.undo();
-    QCOMPARE(document.project().cards.first().reviewIntervalDays, std::optional<int>(15));
+    QVERIFY(document.project().cards.isEmpty());
     history.redo();
     QVERIFY(std::holds_alternative<bool>(review.refreshFromSource(id)));
     QCOMPARE(document.project().cards.first().reviewIntervalDays, scheduled.reviewIntervalDays);
@@ -148,7 +149,8 @@ void TstReviewCommands::gradeReviewedWritesReviewStatus() {
     QCOMPARE(document.project().cards.first().status, QStringLiteral("review"));
 }
 
-void TstReviewCommands::gradeAgainChangesNothingAndSkipsHistory() {
+void TstReviewCommands::gradeAgainResetsIntervalAndSkipsHistory()
+{
     Project project = ProjectFactory::createMindmap(QStringLiteral("复习"));
     const ID rootId = treeOf(project).rootId;
     addRawNode(project, rootId, 0, QStringLiteral("子主题一"));
@@ -161,13 +163,14 @@ void TstReviewCommands::gradeAgainChangesNothingAndSkipsHistory() {
     const ID cardId = std::get<ID>(review.addCard(document.project().activeSheetId, rootId));
     service.clearHistory();
 
-    // Again：回队尾、状态保持 new、不写时间，且不应产生一条撤销记录
+    // 重试写入一天间隔，回到本轮队尾，编辑撤销栈仍然为空。
     const qint64 revisionBefore = document.sessionRevision();
     const auto again = review.gradeCard(cardId, ReviewMark::Again);
     QVERIFY(std::holds_alternative<bool>(again));
-    QCOMPARE(document.project().cards.first().status, QStringLiteral("new"));
-    QVERIFY(!document.project().cards.first().lastReviewedAt.has_value());
-    QCOMPARE(document.sessionRevision(), revisionBefore);
+    QCOMPARE(document.project().cards.first().status, QStringLiteral("review"));
+    QCOMPARE(document.project().cards.first().reviewIntervalDays.value_or(0), 1);
+    QVERIFY(document.project().cards.first().lastReviewedAt.has_value());
+    QCOMPARE(document.sessionRevision(), revisionBefore + 1);
     QVERIFY(!service.canUndo());
 }
 
@@ -184,7 +187,8 @@ void TstReviewCommands::gradeUnknownCardReturnsNotFound() {
     QVERIFY(!service.canUndo());
 }
 
-void TstReviewCommands::gradeIsSingleUndoStep() {
+void TstReviewCommands::gradePreservesEditHistory()
+{
     Project project = ProjectFactory::createMindmap(QStringLiteral("复习"));
     const ID rootId = treeOf(project).rootId;
     addRawNode(project, rootId, 0, QStringLiteral("子主题一"));
@@ -195,20 +199,23 @@ void TstReviewCommands::gradeIsSingleUndoStep() {
     ReviewCommands review(&service, &document);
 
     const ID cardId = std::get<ID>(review.addCard(document.project().activeSheetId, rootId));
-    service.clearHistory();
-
-    QVERIFY(std::holds_alternative<bool>(review.gradeCard(cardId, ReviewMark::Mastered)));
-    const QDateTime gradedAt = *document.project().cards.first().lastReviewedAt;
-    QVERIFY(service.canUndo());
-
+    QVERIFY(std::holds_alternative<bool>(service.applyEdit(
+        QStringLiteral("改工程名"), [](Project &p) { p.title = QStringLiteral("新名字"); })));
+    for (int day : {1, 3, 7, 15})
+    {
+        QVERIFY(std::holds_alternative<bool>(review.gradeCard(cardId, ReviewMark::Reviewed)));
+        QCOMPARE(document.project().cards.first().reviewIntervalDays.value_or(0), day);
+    }
+    QVERIFY(std::holds_alternative<bool>(review.gradeCard(cardId, ReviewMark::Again)));
+    QCOMPARE(document.project().cards.first().reviewIntervalDays.value_or(0), 1);
     service.undo();
-    QCOMPARE(document.project().cards.first().status, QStringLiteral("new"));
-    QVERIFY(!document.project().cards.first().lastReviewedAt.has_value());
-    QVERIFY(!service.canUndo());
-
+    QCOMPARE(document.project().title, project.title);
+    QCOMPARE(document.project().cards.first().reviewIntervalDays.value_or(0), 1);
+    QVERIFY(std::holds_alternative<bool>(review.gradeCard(cardId, ReviewMark::Reviewed)));
+    QCOMPARE(document.project().cards.first().reviewIntervalDays.value_or(0), 3);
+    QVERIFY(service.canRedo());
     service.redo();
-    QCOMPARE(document.project().cards.first().status, QStringLiteral("mastered"));
-    QCOMPARE(*document.project().cards.first().lastReviewedAt, gradedAt);
+    QCOMPARE(document.project().cards.first().reviewIntervalDays.value_or(0), 3);
 }
 
 void TstReviewCommands::addCardExtractsFrontAndBack() {

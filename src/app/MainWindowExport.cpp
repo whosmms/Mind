@@ -1,8 +1,10 @@
 #include "app/MainWindow.h"
 #include "charts/GanttView.h"
 #include "document/ProjectDocument.h"
+#include "graphics/CanvasMotion.h"
 #include "graphics/NodeItem.h"
 #include <QAction>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -68,6 +70,7 @@ void MainWindow::buildCompletionActions()
 
 ExportService::Snapshot MainWindow::captureCanvas() const
 {
+    m_motion->settle();
     ExportService::Snapshot result;
     auto *view =
         m_centralStack->currentIndex() == 1 ? qobject_cast<QGraphicsView *>(m_ganttPage) : m_view;
@@ -80,7 +83,8 @@ ExportService::Snapshot MainWindow::captureCanvas() const
     {
         bool handle = false;
         for (auto *ancestor = item; ancestor; ancestor = ancestor->parentItem())
-            handle |= ancestor->data(0x21C3).isValid() || ancestor->data(0x21C4).isValid() ||
+            handle |= ancestor->data(NodeItem::kFoldRole).isValid() ||
+                      ancestor->data(0x21C3).isValid() || ancestor->data(0x21C4).isValid() ||
                       ancestor->data(0x21C5).isValid() || ancestor->data(0x21C7).isValid();
         if (handle)
             continue;
@@ -158,22 +162,47 @@ void MainWindow::exportCurrentSheet()
     info->setTextFormat(Qt::PlainText);
     info->setWordWrap(true);
     column->addWidget(info);
-    const auto snapshot = captureCanvas();
-    const auto update = [format, scale, info, &snapshot]
+    auto *expand = new QCheckBox(QStringLiteral("导出时展开全部分支"), &dialog);
+    expand->setObjectName("exportExpandAll");
+    form->addRow(expand);
+    const auto visibleSnapshot = captureCanvas();
+    auto snapshot = visibleSnapshot;
+    std::optional<ExportService::Snapshot> expandedSnapshot;
+    const auto update = [&]
     {
         const auto suffix = format->currentData().toString();
-        scale->setEnabled(suffix == "png" || suffix == "pdf" || suffix == "svg");
+        const bool diagram = suffix == "png" || suffix == "pdf" || suffix == "svg";
+        form->setRowVisible(scale, suffix == "png" || suffix == "pdf");
+        scale->setEnabled(suffix == "png" || suffix == "pdf");
+        const bool treeDrawing =
+            diagram && activeTreeSheet() && m_centralStack->currentIndex() == 0;
+        form->setRowVisible(expand, treeDrawing);
+        if (treeDrawing && expand->isChecked() && !expandedSnapshot)
+        {
+            Project copy = m_doc->snapshot();
+            for (auto &sheet : copy.sheets)
+                if (auto *tree = std::get_if<TreeSheet>(&sheet);
+                    tree && tree->id == copy.activeSheetId)
+                    for (auto &node : tree->nodes)
+                        node.collapsed = false;
+            MainWindow renderer;
+            renderer.setFont(font());
+            renderer.loadNewDocument(std::move(copy), false);
+            expandedSnapshot = renderer.captureCanvas();
+        }
+        snapshot = treeDrawing && expand->isChecked() ? *expandedSnapshot : visibleSnapshot;
         if (suffix == "png")
         {
             const auto size = ExportService::pngSize(snapshot.bounds, scale->value() / 100);
             if (const auto *error = std::get_if<AppError>(&size))
                 info->setText(error->message);
             else
-                info->setText(
-                    QStringLiteral(
-                        "%1 × %2 像素；当前可见内容，不含选择框和编辑控件。折叠内容请先展开。")
-                        .arg(std::get<QSize>(size).width())
-                        .arg(std::get<QSize>(size).height()));
+                info->setText(QStringLiteral("%1 × %2 像素 · %3")
+                                  .arg(std::get<QSize>(size).width())
+                                  .arg(std::get<QSize>(size).height())
+                                  .arg(treeDrawing && expand->isChecked()
+                                           ? QStringLiteral("包含所有分支")
+                                           : QStringLiteral("当前可见内容")));
         }
         else if (suffix == "pdf")
         {
@@ -187,7 +216,7 @@ void MainWindow::exportCurrentSheet()
         }
         else if (suffix == "svg")
         {
-            const auto size = ExportService::svgSize(snapshot.bounds, scale->value() / 100);
+            const auto size = ExportService::svgSize(snapshot.bounds, 1);
             if (const auto *error = std::get_if<AppError>(&size))
             {
                 info->setText(error->message);
@@ -196,7 +225,7 @@ void MainWindow::exportCurrentSheet()
             {
                 const auto bounds = std::get<QSize>(size);
                 info->setText(QStringLiteral("%1 × %2 的 SVG 画布，线条可无损缩放，"
-                                             "图片嵌入文件。折叠内容需先展开。")
+                                             "图片嵌入文件。")
                                   .arg(bounds.width())
                                   .arg(bounds.height()));
             }
@@ -206,6 +235,7 @@ void MainWindow::exportCurrentSheet()
                 "UTF-8文字，包含当前工作表完整内容，折叠主题也会导出；甘特按工作表筛选。"));
     };
     connect(format, &QComboBox::currentIndexChanged, &dialog, update);
+    connect(expand, &QCheckBox::toggled, &dialog, update);
     connect(scale, &QDoubleSpinBox::valueChanged, &dialog, update);
     update();
     auto *buttons =
@@ -249,8 +279,7 @@ void MainWindow::exportCurrentSheet()
                 }
                 else if (suffix == "svg")
                 {
-                    const auto result =
-                        ExportService::writeSvg(snapshot, path, scale->value() / 100);
+                    const auto result = ExportService::writeSvg(snapshot, path, 1);
                     if (const auto *errorValue = std::get_if<AppError>(&result))
                     {
                         error = *errorValue;

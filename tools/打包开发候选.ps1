@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$CandidateDirectory,
-    [Parameter(Mandatory)][string]$ValidationReport,
+    [Parameter(Mandatory)][string[]]$ValidationReport,
     [string]$Compiler = 'D:/mind/.tools/InnoSetup-6.7.4/ISCC.exe'
 )
 $ErrorActionPreference = 'Stop'
@@ -12,15 +12,11 @@ if (-not $candidate.StartsWith('D:\mind\候选版本\', [StringComparison]::Ordi
 for ($item = $candidate; $item; $item = Split-Path $item -Parent) {
     if ((Test-Path -LiteralPath $item) -and ((Get-Item -LiteralPath $item -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw '候选路径不能经过链接' }
 }
-$report = Get-Content -LiteralPath $ValidationReport -Raw -Encoding UTF8 | ConvertFrom-Json
+$sync = Join-Path $PSScriptRoot '同步开发版入口.ps1'
+$verified = & $sync -CandidateDirectory $candidate -ValidationReport $ValidationReport -ValidateOnly
 $manifest = Get-Content -LiteralPath (Join-Path $candidate '候选程序校验.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-if (-not $report.success -or $manifest.sourceCommit -ne $report.sourceCommit) { throw '候选与成功验证报告的源码不一致' }
-foreach ($configuration in @('debug','release')) {
-    $rows = @($report.suites | Where-Object configuration -eq $configuration)
-    if (-not $rows.Count -or ($rows | Measure-Object failed -Sum).Sum -ne 0 -or ($rows | Measure-Object skipped -Sum).Sum -ne 0) { throw '两配置验证未完成或仍有失败/跳过' }
-}
 $critical = @('src','tests','resources','CMakeLists.txt','CMakePresets.json')
-git -C $repo diff --quiet $report.sourceCommit HEAD -- @critical
+git -C $repo diff --quiet $verified.sourceCommit HEAD -- @critical
 if ($LASTEXITCODE -ne 0) { throw '验证后产品源码发生变化，需先重新验证' }
 git -C $repo diff --quiet HEAD -- @critical
 if ($LASTEXITCODE -ne 0) { throw '存在未冻结的产品源码修改' }
@@ -53,8 +49,8 @@ $files = @(Get-ChildItem -LiteralPath $payload -File -Recurse | Sort-Object Full
     if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw '分发文件不能是链接' }
     [ordered]@{ path=$_.FullName.Substring($payload.Length+1).Replace('\','/'); bytes=$_.Length; sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
 })
-[ordered]@{ sourceCommit=$report.sourceCommit; packagingCommit=$bundleCommit; files=$files } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $payload '分发文件校验.json') -Encoding utf8
-$portable = Join-Path $output ('LingyaMind-Dev-' + $report.sourceCommit.Substring(0,7) + '-Portable.zip')
+[ordered]@{ sourceCommit=$verified.sourceCommit; packagingCommit=$bundleCommit; files=$files } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $payload '分发文件校验.json') -Encoding utf8
+$portable = Join-Path $output ('LingyaMind-Dev-' + $verified.sourceCommit.Substring(0,7) + '-Portable.zip')
 Compress-Archive -Path (Join-Path $payload '*') -DestinationPath $portable -CompressionLevel Optimal
 $oldTemp = $env:TEMP
 $oldTmp = $env:TMP
@@ -62,10 +58,11 @@ try {
     $temporary = Join-Path $candidate '安装器临时目录'
     New-Item -ItemType Directory -Path $temporary | Out-Null
     $env:TEMP=$temporary; $env:TMP=$temporary
-    & $compiler ('/DStagingDir=' + $payload) ('/DOutputDir=' + $output) ('/DSourceCommit=' + $report.sourceCommit) (Join-Path $repo 'packaging/lingya.iss') *> (Join-Path $candidate '安装器编译.log')
+    & $compiler ('/DStagingDir=' + $payload) ('/DOutputDir=' + $output) ('/DSourceCommit=' + $verified.sourceCommit) (Join-Path $repo 'packaging/lingya.iss') *> (Join-Path $candidate '安装器编译.log')
     if ($LASTEXITCODE -ne 0) { throw 'Inno Setup编译失败，查看候选内安装器编译日志' }
 } finally { $env:TEMP=$oldTemp; $env:TMP=$oldTmp }
-$setup = Join-Path $output ('LingyaMind-Dev-' + $report.sourceCommit.Substring(0,7) + '-Setup.exe')
+$setup = Join-Path $output ('LingyaMind-Dev-' + $verified.sourceCommit.Substring(0,7) + '-Setup.exe')
 $packages = @($portable,$setup | ForEach-Object { [ordered]@{ path=(Split-Path $_ -Leaf); bytes=(Get-Item -LiteralPath $_).Length; sha256=(Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash } })
-[ordered]@{ sourceCommit=$report.sourceCommit; packagingCommit=$bundleCommit; compilerVersion='6.7.4'; packages=$packages; published=$false; installationValidated=$false } | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath (Join-Path $output '安装包校验.json') -Encoding utf8
-Write-Output ([pscustomobject]@{ sourceCommit=$report.sourceCommit; packages=$packages.Count; output=$output; published=$false })
+[ordered]@{ sourceCommit=$verified.sourceCommit; packagingCommit=$bundleCommit; compilerVersion='6.7.4'; packages=$packages; published=$false; installationValidated=$false } | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath (Join-Path $output '安装包校验.json') -Encoding utf8
+& $sync -CandidateDirectory $candidate -ValidationReport $ValidationReport | Out-Host
+Write-Output ([pscustomobject]@{ sourceCommit=$verified.sourceCommit; packages=$packages.Count; output=$output; published=$false })

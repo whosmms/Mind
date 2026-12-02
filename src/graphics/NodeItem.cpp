@@ -36,8 +36,9 @@ QIcon NodeItem::iconForId(const QString &id)
 
 NodeItem::NodeItem(const QString &title, const QFont &font, QGraphicsItem *parent,
                    const QString &iconId, const NodeStyle &style, const QString &imagePng)
-    : QGraphicsItem(parent), m_title(title), m_font(font), m_icon(iconForId(iconId)),
-      m_image(ImageService::decode(imagePng)), m_style(style)
+    : QGraphicsItem(parent), m_title(title), m_sourceIcon(iconId), m_imageData(imagePng),
+      m_font(font), m_icon(iconForId(iconId)), m_image(ImageService::decode(imagePng)),
+      m_style(style)
 {
     if (m_style.fill.isEmpty())
         m_style.fill = QStringLiteral("#FFFFFF");
@@ -53,11 +54,25 @@ NodeItem::NodeItem(const QString &title, const QFont &font, QGraphicsItem *paren
     const qreal width =
         qMax(qBound(kWidthMin, titleWidth + kNodePadding * 2 + iconSpace, kWidthMax),
              m_image.isNull() ? 0 : qMin(220, m_image.width()) + kNodePadding * 2);
-    const int flags = Qt::AlignCenter | Qt::TextWrapAnywhere;
-    const QRectF text =
-        fm.boundingRect(QRectF(0, 0, width - kNodePadding * 2 - iconSpace, 100000), flags, m_title);
-    const qreal textHeight =
-        qMax(qMax(fm.height(), text.height()), m_icon.isNull() ? 0 : kIconSize);
+    QTextOption textOptions(Qt::AlignHCenter);
+    textOptions.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    m_textLayout.setText(QString(m_title).replace('\n', QChar::LineSeparator));
+    m_textLayout.setFont(font);
+    m_textLayout.setTextOption(textOptions);
+    m_textLayout.setCacheEnabled(true);
+    m_textLayout.beginLayout();
+    qreal linesHeight = 0;
+    while (true)
+    {
+        auto line = m_textLayout.createLine();
+        if (!line.isValid())
+            break;
+        line.setLineWidth(width - kNodePadding * 2 - iconSpace);
+        line.setPosition(QPointF(0, linesHeight));
+        linesHeight += line.height();
+    }
+    m_textLayout.endLayout();
+    const qreal textHeight = qMax(qMax(fm.height(), linesHeight), m_icon.isNull() ? 0 : kIconSize);
     QSize picture = m_image.size();
     if (!m_image.isNull() && (picture.width() > width - kNodePadding * 2 || picture.height() > 140))
         picture = picture.scaled(int(width - kNodePadding * 2), 140, Qt::KeepAspectRatio);
@@ -139,7 +154,7 @@ NodeItem::NodeItem(const QString &title, const QFont &font, QGraphicsItem *paren
 
 QRectF NodeItem::boundingRect() const
 {
-    const qreal margin = qMax(2.0, m_style.borderWidth / 2 + 0.75);
+    const qreal margin = m_style.borderWidth / 2 + 5;
     return m_rect.adjusted(-margin, -margin, margin, margin);
 }
 
@@ -155,6 +170,17 @@ NodeStyle NodeItem::resolvedStyle(const NodeStyle &defaults, const NodeStyleOver
     result.shape = override.shape.value_or(defaults.shape);
     result.borderWidth = override.borderWidth.value_or(defaults.borderWidth);
     return result;
+}
+
+bool NodeItem::matches(const BaseNode &node, const QFont &font, const NodeStyle &style) const
+{
+    return m_title == displayTitle(node) && m_sourceIcon == node.iconId.value_or(QString{}) &&
+           m_imageData == node.imagePng && m_font == font &&
+           m_style.fill == (style.fill.isEmpty() ? QStringLiteral("#FFFFFF") : style.fill) &&
+           m_style.color == (style.color.isEmpty() ? QStringLiteral("#243A34") : style.color) &&
+           m_style.borderColor ==
+               (style.borderColor.isEmpty() ? QStringLiteral("#DDE6DF") : style.borderColor) &&
+           m_style.borderWidth == style.borderWidth && m_style.shape == style.shape;
 }
 
 QFont NodeItem::styledFont(const QFont &fallback, const NodeStyle &style)
@@ -228,8 +254,13 @@ void NodeItem::paintSnapshot(QPainter *painter) const
 void NodeItem::paintContent(QPainter *painter, bool selected, bool cutPending) const
 {
     painter->setRenderHint(QPainter::Antialiasing);
-    QPen border(QColor(selected ? QStringLiteral("#247A62") : m_style.borderColor),
-                selected ? qMax(2.5, m_style.borderWidth) : m_style.borderWidth);
+    if (selected)
+    {
+        painter->setBrush(Qt::NoBrush);
+        painter->setPen(QPen(QColor(34, 155, 137, 110), m_style.borderWidth + 8));
+        painter->drawPath(m_shape);
+    }
+    QPen border(QColor(m_style.borderColor), m_style.borderWidth);
     if (cutPending)
         border.setStyle(Qt::DashLine);
     painter->setPen(border);
@@ -241,7 +272,11 @@ void NodeItem::paintContent(QPainter *painter, bool selected, bool cutPending) c
         painter->drawImage(m_imageRect, m_image);
     painter->setPen(QColor(m_style.color));
     painter->setFont(m_font);
-    painter->drawText(m_textRect, Qt::AlignCenter | Qt::TextWrapAnywhere, m_title);
+    if (!m_editing)
+    {
+        const qreal top = m_textRect.center().y() - m_textLayout.boundingRect().height() / 2;
+        m_textLayout.draw(painter, QPointF(m_textRect.left(), top));
+    }
 }
 
 void NodeItem::enableAddHandle()
@@ -266,6 +301,38 @@ void NodeItem::enableAddHandle()
     m_addHandle = circle;
     circle->setVisible(isSelected() || m_hovered);
 }
+void NodeItem::setFoldHandle(int children, bool collapsed)
+{
+    if (children == m_foldCount && collapsed == m_folded)
+        return;
+    m_foldCount = children;
+    m_folded = collapsed;
+    delete m_foldHandle;
+    m_foldHandle = nullptr;
+    if (!children)
+        return;
+    auto *label = new QGraphicsSimpleTextItem(collapsed ? QStringLiteral("+%1").arg(children)
+                                                        : QStringLiteral("−"));
+    QFont font;
+    font.setPixelSize(12);
+    label->setFont(font);
+    const QSizeF size(qMax(22.0, label->boundingRect().width() + 8), 18);
+    const QRectF rect(QPointF(-size.width() / 2, m_rect.bottom() + 2), size);
+    QPainterPath pill;
+    pill.addRoundedRect(rect, 8, 8);
+    auto *handle = new QGraphicsPathItem(pill, this);
+    handle->setBrush(QColor("#EFF8F3"));
+    handle->setPen(QPen(QColor("#247A62"), 1));
+    handle->setData(kFoldRole, true);
+    handle->setToolTip(collapsed ? QStringLiteral("展开分支（Ctrl+/）")
+                                 : QStringLiteral("折叠分支（Ctrl+/）"));
+    handle->setCursor(Qt::PointingHandCursor);
+    label->setParentItem(handle);
+    label->setBrush(QColor("#165E49"));
+    label->setPos(rect.center() - label->boundingRect().center());
+    m_foldHandle = handle;
+}
+
 QVariant NodeItem::itemChange(GraphicsItemChange change, const QVariant &value)
 {
     if (change == ItemSelectedHasChanged && m_addHandle)

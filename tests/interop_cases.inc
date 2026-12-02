@@ -1,3 +1,187 @@
+void TstUi::thousandNodeCanvasReusesGraphics()
+{
+    auto project = canvasProject(27, 36);
+    const auto &tree = std::get<TreeSheet>(project.sheets.first());
+    QCOMPARE(tree.nodes.size(), Limits::kMaxNodes);
+    QVERIFY(ProjectValidator::validate(project).isEmpty());
+    MainWindow window;
+    window.resize(800, 640);
+    window.show();
+    QApplication::processEvents();
+    QElapsedTimer timer;
+    timer.start();
+    loadEditorFixture(window, project);
+    auto *view = window.findChild<QGraphicsView *>("topicPreview");
+    auto before = canvasNodes(view);
+    QCOMPARE(before.size(), Limits::kMaxNodes);
+    const auto loadedMs = timer.restart();
+    QVERIFY(window.renameRootTo(QStringLiteral("复核节点复用")));
+    const auto editedMs = timer.elapsed();
+    const auto after = canvasNodes(view);
+    QCOMPARE(after.size(), before.size());
+    for (auto it = after.cbegin(); it != after.cend(); ++it)
+        if (it.key() != tree.rootId)
+            QCOMPARE(it.value(), before.value(it.key()));
+    qInfo() << QStringLiteral("一千节点打开、单标题更新耗时（毫秒）") << loadedMs << editedMs;
+    window.findChild<QAction *>("fitTopic")->trigger();
+    QVERIFY(view->transform().m11() >= .75);
+    QTemporaryDir temp;
+    const auto path = temp.filePath("over-limit.opml");
+    QFile sample(path);
+    QVERIFY(sample.open(QIODevice::WriteOnly));
+    sample.write("<opml version='2.0'><body><outline text='root'>");
+    for (int n = 0; n < Limits::kMaxNodes; ++n)
+        sample.write("<outline text='topic'/>");
+    sample.write("</outline></body></opml>");
+    sample.close();
+    const auto rejected = MindMapImport::load(path);
+    QVERIFY(std::holds_alternative<AppError>(rejected));
+    QVERIFY(std::get<AppError>(rejected).message.contains(QString::number(Limits::kMaxNodes)));
+}
+
+void TstUi::foldedXMindCanBeExpandedFromCanvas()
+{
+    MainWindow window;
+    window.resize(1280, 800);
+    window.show();
+    QVERIFY(window.openFile(QFINDTESTDATA("fixtures/import/modern.xmind")));
+    auto *report = window.findChild<QDialog *>("mapImportReport");
+    QVERIFY(report);
+    QVERIFY(report->findChild<QLabel *>()->text().contains(QStringLiteral("浮动主题")));
+    const auto capture = qEnvironmentVariable("LINGYA_H060_CAPTURE_DIR");
+    if (!capture.isEmpty())
+        QVERIFY(report->grab().save(QDir(capture).filePath("导入报告.png")));
+    report->accept();
+    auto *view = window.findChild<QGraphicsView *>("topicPreview");
+    auto *doc = window.findChild<ProjectDocument *>();
+    auto *history = window.findChild<CommandService *>();
+    const auto &tree = std::get<TreeSheet>(doc->project().sheets.first());
+    ID parent, child;
+    for (const auto &n : tree.nodes)
+    {
+        if (n.title == QStringLiteral("资料整理"))
+            parent = n.id;
+        if (n.title == QStringLiteral("中文细节"))
+            child = n.id;
+    }
+    QVERIFY(!child.isEmpty() && !parent.isEmpty());
+    QVERIFY(!canvasNodes(view).contains(child));
+    auto *node = canvasNodes(view).value(parent);
+    QVERIFY(node);
+    QGraphicsItem *handle = nullptr;
+    for (auto *item : node->childItems())
+        if (item->data(NodeItem::kFoldRole).isValid())
+            handle = item;
+    QVERIFY(handle);
+    view->centerOn(handle);
+    QTest::mouseClick(view->viewport(), Qt::LeftButton, {},
+                      view->mapFromScene(handle->sceneBoundingRect().center()));
+    QTRY_VERIFY(canvasNodes(view).contains(child));
+    QVERIFY(canvasNodes(view).value(parent) == node);
+    if (!capture.isEmpty())
+    {
+        window.findChild<QAction *>("fitTopic")->trigger();
+        QVERIFY(window.grab().save(QDir(capture).filePath("展开导入分支.png")));
+    }
+    history->undo();
+    QVERIFY(!canvasNodes(view).contains(child));
+    history->redo();
+    QVERIFY(canvasNodes(view).contains(child));
+    view->setFocus();
+    QTest::keyClick(view, Qt::Key_Slash, Qt::ControlModifier);
+    QTRY_VERIFY(!canvasNodes(view).contains(child));
+    QTemporaryDir dir;
+    const auto file = dir.filePath("roundtrip.lingya");
+    QVERIFY(window.saveProjectTo(file));
+    MainWindow reopened;
+    QVERIFY(reopened.openFile(file));
+    const auto &saved =
+        std::get<TreeSheet>(reopened.findChild<ProjectDocument *>()->project().sheets.first());
+    QVERIFY(saved.nodes[parent].collapsed);
+    const auto revision = doc->sessionRevision();
+    const bool native = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    const auto restorePicker = qScopeGuard(
+        [native] { QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, native); });
+    const auto svgPath = dir.filePath("expanded.svg");
+    QTimer::singleShot(
+        0, &window,
+        [&]
+        {
+            auto *dialog = window.findChild<QDialog *>("exportDialog");
+            if (!dialog)
+                return;
+            const auto close = qScopeGuard([&] { dialog->reject(); });
+            auto *expand = dialog->findChild<QCheckBox *>("exportExpandAll");
+            QVERIFY(expand && !expand->isHidden());
+            auto *info = dialog->findChild<QLabel *>("exportInfo");
+            const auto before = info->text();
+            expand->setChecked(true);
+            QVERIFY(info->text() != before);
+            dialog->findChild<QComboBox *>("exportFormat")->setCurrentIndex(4);
+            QVERIFY(dialog->findChild<QDoubleSpinBox *>("exportScale")->isHidden());
+            QTimer::singleShot(
+                0, dialog,
+                [&]
+                {
+                    auto *picker = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+                    QVERIFY(picker);
+                    picker->selectFile(svgPath);
+                    QVERIFY(QMetaObject::invokeMethod(picker, "accept", Qt::DirectConnection));
+                });
+            dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+        });
+    window.findChild<QAction *>("exportSheet")->trigger();
+    QFile exported(svgPath);
+    QVERIFY(exported.open(QIODevice::ReadOnly));
+    const auto svg = exported.readAll();
+    QVERIFY(svg.contains(QStringLiteral("中文细节").toUtf8()));
+    QCOMPARE(doc->sessionRevision(), revision);
+    QVERIFY(!canvasNodes(view).contains(child));
+}
+
+void TstUi::flowBoxSelectsNodes()
+{
+    Project project = ProjectFactory::createMindmap(QStringLiteral("流程框选"));
+    auto sheet = std::get<FlowSheet>(
+        std::get<Sheet>(ProjectFactory::createSheet("flowchart", QStringLiteral("流程"))));
+    for (int i = 0; i < 2; ++i)
+    {
+        FlowNode node;
+        node.id = canvasId(QStringLiteral("select-flow-%1").arg(i));
+        node.title = QStringLiteral("步骤");
+        node.position = QPointF(i * 175, 0);
+        sheet.nodes.insert(node.id, node);
+    }
+    project.sheets = {sheet};
+    project.activeSheetId = sheet.id;
+    MainWindow window;
+    window.resize(1280, 800);
+    window.show();
+    loadEditorFixture(window, project);
+    auto *view = window.findChild<QGraphicsView *>("topicPreview");
+    window.findChild<QAction *>("fitTopic")->trigger();
+    QRect bounds;
+    for (auto *node : canvasNodes(view))
+        bounds = bounds.united(view->mapFromScene(node->sceneBoundingRect()).boundingRect());
+    mouseDrag(view->viewport(), bounds.topLeft() - QPoint(8, 12),
+              bounds.bottomRight() + QPoint(8, 12));
+    for (auto *node : canvasNodes(view))
+        QVERIFY(node->isSelected());
+    auto *doc = window.findChild<ProjectDocument *>();
+    const auto revision = doc->sessionRevision();
+    auto *shape = window.findChild<QComboBox *>("inlineShape");
+    const int row = shape->findData("hexagon");
+    QVERIFY(row >= 0);
+    shape->setCurrentIndex(row);
+    QCOMPARE(doc->sessionRevision(), revision + 1);
+    for (const auto &n : std::get<FlowSheet>(doc->project().sheets.first()).nodes)
+        QCOMPARE(n.style.shape.value_or(QString()), QString("hexagon"));
+    window.findChild<CommandService *>()->undo();
+    for (const auto &n : std::get<FlowSheet>(doc->project().sheets.first()).nodes)
+        QVERIFY(!n.style.shape);
+}
+
 void TstUi::importExternalMapRoundTrip_data()
 {
     QTest::addColumn<QString>("fileName");
@@ -39,8 +223,10 @@ void TstUi::importExternalMapRoundTrip()
     window.showHomePage();
     auto *action = window.findChild<QAction *>("importMindMap");
     QVERIFY(action && action->isEnabled());
+    QElapsedTimer chooserTime;
+    chooserTime.start();
     QTimer responder;
-    responder.setInterval(10);
+    responder.setInterval(20);
     connect(&responder, &QTimer::timeout, &window,
             [&]
             {
@@ -49,13 +235,18 @@ void TstUi::importExternalMapRoundTrip()
                 {
                     return;
                 }
-                responder.stop();
-                dialog->selectFile(path);
-                QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection);
-                if (dialog->isVisible())
+                if (chooserTime.elapsed() > 8000)
                 {
+                    responder.stop();
                     dialog->reject();
+                    QFAIL("文件选择器未能选中导入样例");
                 }
+                // 和用户输入完整路径一样使用文件名框，不依赖异步目录树的当前选择。
+                auto *name = dialog->findChild<QLineEdit *>("fileNameEdit");
+                if (!name)
+                    return;
+                name->setText(QDir::toNativeSeparators(path));
+                QMetaObject::invokeMethod(dialog, "accept", Qt::DirectConnection);
             });
     responder.start();
     action->trigger();
@@ -143,6 +334,10 @@ void TstUi::searchReplaceEditorWorkflow()
     for (auto &node : tree.nodes)
         if (node.id != id)
             node.title = QStringLiteral("旧设计分支");
+    auto another =
+        std::get<TreeSheet>(ProjectFactory::createMindmap(QStringLiteral("对照")).sheets.first());
+    another.nodes[another.rootId].title = QStringLiteral("另表旧设计");
+    project.sheets.append(another);
     MainWindow window;
     window.show();
     loadEditorFixture(window, project);
@@ -163,10 +358,51 @@ void TstUi::searchReplaceEditorWorkflow()
             auto *all = dialog->findChild<QPushButton *>("replaceAllSearchResults");
             auto *selected = dialog->findChild<QPushButton *>("replaceSearchSelection");
             QVERIFY(query && replacement && list && all && selected);
-            QVERIFY(!all->isEnabled());
+            auto *previous = dialog->findChild<QPushButton *>("previousSearchResult");
+            auto *next = dialog->findChild<QPushButton *>("nextSearchResult");
+            auto *count = dialog->findChild<QLabel *>("searchResultCount");
+            QVERIFY(previous && next && count);
+            QVERIFY(!previous->isEnabled() && !next->isEnabled() && !all->isEnabled());
             query->setText(QStringLiteral("旧设计"));
             replacement->setText(QStringLiteral("新方案"));
+            QCOMPARE(list->count(), 4);
+            auto *scope = dialog->findChild<QCheckBox *>("searchCurrentSheet");
+            QVERIFY(scope);
+            scope->setChecked(true);
             QCOMPARE(list->count(), 3);
+            QCOMPARE(count->text(), QStringLiteral("第 1 / 3 条"));
+            previous->click();
+            QCOMPARE(list->currentRow(), 2);
+            QCOMPARE(count->text(), QStringLiteral("第 3 / 3 条"));
+            query->setFocus();
+            QTRY_VERIFY(query->hasFocus());
+            QTest::keyClick(dialog->windowHandle(), Qt::Key_F3);
+            QCOMPARE(list->currentRow(), 0);
+            QTest::keyClick(dialog->windowHandle(), Qt::Key_F3, Qt::ShiftModifier);
+            QCOMPARE(list->currentRow(), 2);
+            next->click();
+            QCOMPARE(list->currentRow(), 0);
+            QCOMPARE(document->sessionRevision(), revision);
+            QVERIFY(!window.findChild<CommandService *>()->canUndo());
+            query->setText(QStringLiteral("阶段"));
+            QCOMPARE(list->count(), 1);
+            QVERIFY(!next->isEnabled() && !previous->isEnabled());
+            query->setText(QStringLiteral("不存在的搜索内容"));
+            QCOMPARE(list->count(), 0);
+            QVERIFY(!next->isEnabled() && !previous->isEnabled());
+            QVERIFY(count->text().contains(QStringLiteral("没有找到")));
+            query->setText(QStringLiteral("旧设计"));
+            bool both = false;
+            QSet<QString> distinctLabels;
+            for (int i = 0; i < list->count(); ++i)
+            {
+                const auto *item = list->item(i);
+                distinctLabels.insert(item->text());
+                QVERIFY(item->data(Qt::UserRole).toString().contains("<b "));
+                both |= item->text().startsWith(QStringLiteral("标题、备注"));
+            }
+            QVERIFY(both);
+            QCOMPARE(distinctLabels.size(), list->count());
             if (!capture.isEmpty())
                 QVERIFY(dialog->grab().save(QDir(capture).filePath("查找和替换.png")));
             answerDeletion(QStringLiteral("取消"));
@@ -177,6 +413,9 @@ void TstUi::searchReplaceEditorWorkflow()
             all->click();
             QCOMPARE(document->sessionRevision(), revision + 1);
             QCOMPARE(list->count(), 0);
+            QCOMPARE(
+                std::get<TreeSheet>(document->project().sheets.last()).nodes[another.rootId].title,
+                QStringLiteral("另表旧设计"));
             QCOMPARE(std::get<TreeSheet>(document->project().sheets.first()).nodes.value(id).note,
                      QStringLiteral("复习新方案"));
             auto *commands = window.findChild<CommandService *>();
@@ -252,6 +491,13 @@ void TstUi::presentationScreenSeparation()
                     QVERIFY(audience->screen()->geometry().contains(audience->geometry().center()));
                     QVERIFY(audience->findChildren<QLabel *>().isEmpty());
                     QVERIFY(audience->findChildren<QAbstractButton *>().isEmpty());
+                    QVERIFY(audience->findChildren<QComboBox *>().isEmpty());
+                    auto *directory = player->findChild<QComboBox *>("presentationStepDirectory");
+                    QVERIFY(directory && directory->isVisible());
+                    QTest::keyClick(player, Qt::Key_End);
+                    QCOMPARE(directory->currentIndex(), directory->count() - 1);
+                    QTest::keyClick(player, Qt::Key_Home);
+                    QCOMPARE(directory->currentIndex(), 0);
                     auto *view = audience->findChild<QGraphicsView *>("presentationAudienceCanvas");
                     QVERIFY(view);
                     QCOMPARE(view->horizontalScrollBarPolicy(), Qt::ScrollBarAlwaysOff);

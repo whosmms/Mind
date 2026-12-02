@@ -9,6 +9,7 @@
 #include "services/TemplateLibrary.h"
 #include "services/UserFileService.h"
 #include "ui/HomePage.h"
+#include "ui/SproutCompanion.h"
 #include "ui/TemplateGallery.h"
 #include <QAction>
 #include <QDir>
@@ -110,12 +111,15 @@ void MainWindow::showHomePage()
         m_pageBeforeHome = m_centralStack->currentIndex();
         m_editorWindowState = saveState();
         m_homeActionStates.clear();
+        const auto sproutActions =
+            m_sprout ? m_sprout->findChildren<QAction *>() : QList<QAction *>{};
         for (auto *action : findChildren<QAction *>())
         {
             const QString name = action->objectName();
             if (name.isEmpty() || name == "showHomePage" || name == "newProject" ||
                 name == "openProject" || name == "importMindMap" || name == "saveProject" ||
-                name == "showPreferences" || name == "onlineAccount" ||
+                name == "showPreferences" || name == "showCommandSearch" ||
+                sproutActions.contains(action) || name == "onlineAccount" ||
                 name == "onlineAccountSettings")
                 continue;
             m_homeActionStates.append({QPointer<QAction>(action), action->isEnabled()});

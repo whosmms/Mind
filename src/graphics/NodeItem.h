@@ -7,6 +7,7 @@
 #include <QPainterPath>
 #include <QRectF>
 #include <QString>
+#include <QTextLayout>
 
 namespace lingya {
 
@@ -35,6 +36,18 @@ public:
   void setNodeId(const QString &id);
   QString nodeId() const;
   void enableAddHandle();
+  static constexpr int kFoldRole = 0x21CD;
+  void setFoldHandle(int children, bool collapsed);
+  bool matches(const BaseNode &node, const QFont &font, const NodeStyle &style) const;
+  void setEditing(bool editing)
+  {
+      m_editing = editing;
+      update();
+  }
+  QFont titleFont() const
+  {
+      return m_font;
+  }
 
 protected:
   QVariant itemChange(GraphicsItemChange change, const QVariant &value) override;
@@ -49,14 +62,20 @@ public:
 
 private:
     void paintContent(QPainter *painter, bool selected, bool cutPending) const;
+    QTextLayout m_textLayout;
     QString m_title;
     QString m_nodeId;
+    QString m_sourceIcon, m_imageData;
+    bool m_editing = false;
     QFont m_font;
     QRectF m_rect;
     QRectF m_textRect;
     QIcon m_icon;
     QImage m_image;
     QRectF m_imageRect;
+    QGraphicsItem *m_foldHandle = nullptr;
+    int m_foldCount = -1;
+    bool m_folded = false;
     QGraphicsItem *m_addHandle = nullptr;
     bool m_hovered = false;
     NodeStyle m_style;

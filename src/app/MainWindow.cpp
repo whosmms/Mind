@@ -3,6 +3,8 @@
 #include "app/StyleChoices.h"
 #include "layout/FishboneLayout.h"
 #include "layout/TreeLayout.h"
+#include "services/AppearanceService.h"
+#include "ui/SproutCompanion.h"
 #include "ui/TemplateGallery.h"
 #include <QAction>
 #include <QApplication>
@@ -22,6 +24,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QGraphicsOpacityEffect>
 #include <QGraphicsPathItem>
 #include <QGraphicsScene>
 #include <QGraphicsTextItem>
@@ -80,6 +83,7 @@
 #include "domain/Limits.h"
 #include "domain/NodeShapes.h"
 #include "domain/ProjectFactory.h"
+#include "graphics/CanvasMotion.h"
 #include "graphics/NodeItem.h"
 #include "services/FileService.h"
 #include "services/LocalNameRules.h"
@@ -89,6 +93,7 @@
 #include "services/SessionService.h"
 #include "services/SettingsService.h"
 #include "services/UserFileService.h"
+#include "ui/CanvasNotice.h"
 #include <QItemSelectionModel>
 #include <QTableView>
 
@@ -205,6 +210,18 @@ struct EditorForm
 
 void showNotice(QWidget *parent, QMessageBox::Icon icon, const QString &title, const QString &text)
 {
+    if (icon != QMessageBox::Critical || title == QStringLiteral("无法打开"))
+    {
+        if (auto *window = qobject_cast<QMainWindow *>(parent))
+        {
+            auto *surface = QApplication::activeModalWidget();
+            if (!surface || (surface != window && !window->isAncestorOf(surface)))
+                surface = window;
+            CanvasNotice::showOn(surface, title + QStringLiteral(" · ") + text);
+            window->statusBar()->showMessage(title + QStringLiteral(" · ") + text, 14000);
+            return;
+        }
+    }
     QMessageBox box(icon, title, text, QMessageBox::Ok, parent);
     box.setTextFormat(Qt::PlainText);
     box.button(QMessageBox::Ok)->setText(QStringLiteral("确定"));
@@ -295,6 +312,7 @@ MainWindow::MainWindow(QWidget *parent, OnlineAuthService *authService)
     resize(qMin(1536, screen()->availableGeometry().width() - 40),
            qMin(960, screen()->availableGeometry().height() - 60));
 
+    m_motion = new CanvasMotion(this);
     m_scene = new QGraphicsScene(this);
     m_view = new QGraphicsView(m_scene, this);
     m_view->setObjectName(QStringLiteral("topicPreview"));
@@ -307,6 +325,10 @@ MainWindow::MainWindow(QWidget *parent, OnlineAuthService *authService)
     m_view->viewport()->installEventFilter(this);   // 双击画布节点重命名
     for (auto *bar : {m_view->horizontalScrollBar(), m_view->verticalScrollBar()})
     {
+        auto *opacity = new QGraphicsOpacityEffect(bar);
+        opacity->setOpacity(0.);
+        bar->setGraphicsEffect(opacity);
+        bar->installEventFilter(this);
         connect(bar, &QScrollBar::valueChanged, this, &MainWindow::placeCanvasTitleEditor);
     }
     // 中央区两页：页0思维导图画布，页1甘特图（M3丙接入，见setGanttView）
@@ -383,6 +405,24 @@ MainWindow::MainWindow(QWidget *parent, OnlineAuthService *authService)
     buildCompletionActions();
     buildEditorChrome();
     buildHomePage();
+    m_sprout = new SproutCompanion(this);
+    connect(m_sprout, &QAbstractButton::clicked, this, [this]
+            {
+                if (m_homeVisible)
+                    returnFromHome();
+                showAiWorkspace();
+            });
+    connect(m_sprout, &SproutCompanion::closeRequested, this, [this]
+            {
+                const auto result = AppearanceService::setSproutVisible(false);
+                setSproutVisible(false);
+                if (const auto *error = std::get_if<AppError>(&result))
+                    statusBar()->showMessage(error->message, 7000);
+                else
+                    statusBar()->showMessage(
+                        QStringLiteral("已关闭小灵芽，可在「设置与帮助 → 外观」重新显示。"), 6000);
+            });
+    setSproutVisible(AppearanceService::read().sproutVisible);
     applyUserShortcuts();
     connect(m_doc, &ProjectDocument::changed, this, &MainWindow::onDocumentChanged);
 
@@ -443,6 +483,7 @@ MainWindow::~MainWindow()
     disconnect(m_notesFocusConnection);
     for (auto *bar : {m_view->horizontalScrollBar(), m_view->verticalScrollBar()})
     {
+        bar->removeEventFilter(this);
         disconnect(bar, &QScrollBar::valueChanged, this, &MainWindow::placeCanvasTitleEditor);
     }
     m_view->removeEventFilter(this);
@@ -451,11 +492,11 @@ MainWindow::~MainWindow()
     {
         m_canvasTitleEditor->removeEventFilter(this);
     }
-    if (auto *note = findChild<QPlainTextEdit *>("inlineNote"))
+    if (auto *note = m_properties.note)
     {
         disconnect(note, &QPlainTextEdit::textChanged, this, &MainWindow::rememberInlineNotes);
     }
-    if (auto *link = findChild<QLineEdit *>("inlineLink"))
+    if (auto *link = m_properties.link)
     {
         disconnect(link, &QLineEdit::textChanged, this, &MainWindow::rememberInlineNotes);
     }
@@ -511,6 +552,11 @@ void MainWindow::buildMenus() {
     m_redoAction->setObjectName(QStringLiteral("redoEdit"));
     // 统一规范§14.1：Ctrl+Shift+Z为主，Ctrl+Y为别名（Windows平台QKeySequence::Redo即Ctrl+Y）
     m_redoAction->setShortcuts({QKeySequence::Redo, QKeySequence(QStringLiteral("Ctrl+Shift+Z"))});
+    m_foldAction = editMenu->addAction(QStringLiteral("折叠或展开分支"),
+                                       QKeySequence(QStringLiteral("Ctrl+/")), this,
+                                       [this] { toggleBranch(m_selectedNodeId); });
+    m_foldAction->setObjectName("toggleBranch");
+    addAction(m_foldAction);
     editMenu->addSeparator();
     auto *renameAction = editMenu->addAction(QStringLiteral("重命名主题(&M)"), QKeySequence("F2"),
                                              this, &MainWindow::renameSelectedNode);
@@ -585,6 +631,13 @@ void MainWindow::buildMenus() {
     buildOfflineActions(viewMenu);
 }
 
+void MainWindow::setSproutVisible(bool visible)
+{
+    m_sprout->setVisible(visible);
+    if (visible)
+        m_sprout->raise();
+}
+
 void MainWindow::showGanttView(bool forTaskLocation)
 {
     m_ganttTaskLocation = forTaskLocation;
@@ -641,8 +694,10 @@ void MainWindow::fitCanvas()
     const auto branch = focusedBranchBounds();
     const auto bounds = branch.isEmpty() ? m_scene->itemsBoundingRect() : branch;
     m_view->fitInView(bounds.adjusted(-24, -24, 24, 24), Qt::KeepAspectRatio);
-    setCanvasZoom(m_view->transform().m11());
-    m_view->centerOn(bounds.center());
+    const qreal fitted = m_view->transform().m11();
+    setCanvasZoom(qMax(0.75, fitted));
+    const auto *selected = m_nodeItems.value(m_selectedNodeId);
+    m_view->centerOn(fitted < .75 && selected ? selected->scenePos() : bounds.center());
 }
 
 void MainWindow::setGanttView(QGraphicsView* view) {
@@ -722,10 +777,10 @@ bool MainWindow::adoptRecoverySnapshot(const RecoveryService::SnapshotInfo& info
     // 路径等会话状态先于changed更新，避免采用时仍显示原文件名；失败则完整还原。
     const QString previousPath = m_filePath;
     const auto previousStamp = m_fileStamp;
-    const QString previousNote = m_recoveryNote;
+    const auto previousBackup = m_lastBackupAt;
     m_filePath.clear();
     m_fileStamp.reset();
-    m_recoveryNote.clear();
+    m_lastBackupAt.reset();
     // 恢复采用走命令事务（统一规范§7.1/§12）：整工程替换作为一条可撤销历史压入唯一文档，
     // 不绕过CommandService直接replaceProject；采用后可撤销回采用前状态
     const auto applied = m_commands->applyEdit(
@@ -733,7 +788,7 @@ bool MainWindow::adoptRecoverySnapshot(const RecoveryService::SnapshotInfo& info
     if (std::holds_alternative<AppError>(applied)) {
         m_filePath = previousPath;
         m_fileStamp = previousStamp;
-        m_recoveryNote = previousNote;
+        m_lastBackupAt = previousBackup;
         if (wasHome)
             showHomePage();
         showNotice(this, QMessageBox::Warning, QStringLiteral("无法采用快照"),
@@ -754,17 +809,32 @@ void MainWindow::writeRecoverySnapshot() {
     if (std::holds_alternative<RecoveryService::SnapshotWrite>(result)) {
         const auto& write = std::get<RecoveryService::SnapshotWrite>(result);
         if (write.written)   // 内容未变化被跳过时备注保持上一次的时间
-            m_recoveryNote = QStringLiteral("恢复快照 %1")
-                                 .arg(QDateTime::currentDateTime().toString(
-                                     QStringLiteral("HH:mm:ss")));
+            m_lastBackupAt = QDateTime::currentDateTime();
     } else {
         // 自动保存失败不弹窗打断编辑，状态栏提示；下一周期内容变化时重试
-        m_recoveryNote = QStringLiteral("恢复快照写入失败");
+        m_lastBackupAt = QDateTime{};
     }
     updateStatusLine();
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (m_view && (event->type() == QEvent::Enter || event->type() == QEvent::Leave) &&
+        (watched == m_view || watched == m_view->viewport() ||
+         watched == m_view->verticalScrollBar() || watched == m_view->horizontalScrollBar()))
+    {
+        QTimer::singleShot(
+            0, m_view,
+            [this]
+            {
+                for (auto *bar : {m_view->horizontalScrollBar(), m_view->verticalScrollBar()})
+                    if (auto *opacity =
+                            qobject_cast<QGraphicsOpacityEffect *>(bar->graphicsEffect()))
+                        opacity->setOpacity(m_view->underMouse() || bar->isSliderDown() ? 1. : 0.);
+            });
+    }
+    if ((watched == m_view || watched == m_view->viewport()) &&
+        (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::KeyPress))
+        m_motion->settle();
     if (handleCanvasTitleEvent(watched, event) || handleCanvasGesture(watched, event))
         return true;
     if (handleImageEvent(watched, event) || handleCanvasContextMenu(watched, event))
@@ -1396,6 +1466,38 @@ bool MainWindow::importMindMapFile(const QString &path)
         message += QStringLiteral("有 %1 张图片无法导入。").arg(result.skippedImages);
     }
     statusBar()->showMessage(message, 14000);
+    if (auto *previous = findChild<QDialog *>("mapImportReport"))
+        previous->close();
+    auto *report = new QDialog(this);
+    report->setObjectName("mapImportReport");
+    report->setAttribute(Qt::WA_DeleteOnClose);
+    report->setWindowTitle(QStringLiteral("导入报告"));
+    auto *layout = new QVBoxLayout(report);
+    QStringList lines{QStringLiteral("已导入 %1 张工作表、%2 个主题、%3 条关系线、%4 张图片。")
+                          .arg(count)
+                          .arg(result.topics)
+                          .arg(result.relations)
+                          .arg(result.embeddedImages)};
+    if (result.skippedImages)
+        result.omitted[QStringLiteral("图片")] = result.skippedImages;
+    const auto append = [&](const QString &title, const QMap<QString, int> &stats)
+    {
+        if (stats.isEmpty())
+            return;
+        lines << QString{} << title;
+        for (auto it = stats.cbegin(); it != stats.cend(); ++it)
+            lines << QStringLiteral("%1　%2 项").arg(it.key()).arg(it.value());
+    };
+    append(QStringLiteral("已转换"), result.converted);
+    append(QStringLiteral("未导入"), result.omitted);
+    auto *details = new QLabel(lines.join('\n'), report);
+    details->setTextFormat(Qt::PlainText);
+    details->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    layout->addWidget(details);
+    auto *done = new QPushButton(QStringLiteral("完成"), report);
+    connect(done, &QPushButton::clicked, report, &QDialog::accept);
+    layout->addWidget(done, 0, Qt::AlignRight);
+    report->show();
     return true;
 }
 
@@ -1463,7 +1565,7 @@ bool MainWindow::saveProjectTo(const QString& path) {
     // 正式保存成功后，快照捕获的未保存状态已落盘：清除该工程的应用自建快照
     // （恢复快照与正式保存是不同状态，规范§11.3）；保存失败时快照保留继续保护
     RecoveryService::clear(m_recoveryRoot, m_doc->project().id);
-    m_recoveryNote.clear();
+    m_lastBackupAt.reset();
     m_doc->notifyChanged();       // 状态变更完成后统一通知（D-M0-13）
     if (const auto fileStamp = FileService::stamp(target);
         std::holds_alternative<FileService::FileStamp>(fileStamp)) {
@@ -1822,7 +1924,7 @@ void MainWindow::loadNewDocument(Project project, bool needsSave)
     }
     m_selectedNodeId.clear();
     m_outline->clear();
-    m_recoveryNote.clear();   // 新建/打开不能沿用上一工程的快照时间或失败状态
+    m_lastBackupAt.reset(); // 新建/打开不能沿用上一工程的快照时间或失败状态
     m_doc->replaceProject(std::move(project));
     m_commands->clearHistory();   // 打开新工程清空撤销历史（规范§5.1）
     if (!needsSave)
@@ -2026,6 +2128,7 @@ void MainWindow::selectNode(const ID &nodeId)
         rebuildCanvas();
     syncCanvasSelection();
     focusSelectedNode();
+    updateStatusLine();
 }
 
 void MainWindow::syncCanvasSelection()
@@ -2059,6 +2162,10 @@ void MainWindow::syncCanvasSelection()
             if (image->data(0x21C6).isValid())
                 image->setSelected(image->data(0x21C6).toString() == m_selectedImageId);
     const TreeSheet *sheet = activeTreeSheet();
+    if (m_foldAction)
+        m_foldAction->setEnabled(sheet && std::any_of(sheet->nodes.cbegin(), sheet->nodes.cend(),
+                                                      [this](const TreeNode &n)
+                                                      { return n.parentId == m_selectedNodeId; }));
     const bool nonRoot = sheet != nullptr && sheet->nodes.contains(m_selectedNodeId) &&
                          m_selectedNodeId != sheet->rootId;
     m_siblingAction->setEnabled(nonRoot);
@@ -2098,16 +2205,81 @@ void MainWindow::focusSelectedNode()
         m_view->ensureVisible(item, 48, 48);
 }
 
+NodeItem *MainWindow::canvasItem(const BaseNode &node, const QFont &font, const NodeStyle &style)
+{
+    auto *item = m_nodeItems.value(node.id);
+    if (item && !item->matches(node, font, style))
+    {
+        delete m_nodeItems.take(node.id);
+        item = nullptr;
+    }
+    if (!item)
+    {
+        item = new NodeItem(NodeItem::displayTitle(node), font, nullptr,
+                            node.iconId.value_or(QString{}), style, node.imagePng);
+        item->setNodeId(node.id);
+        item->enableAddHandle();
+        m_scene->addItem(item);
+        m_nodeItems.insert(node.id, item);
+    }
+    for (auto *child : item->childItems())
+        if (child->data(kTaskBadgeRole).isValid())
+            delete child;
+    item->setEditing(m_canvasTitleEdit && m_canvasTitleEdit->previewId == node.id);
+    item->setToolTip(node.title.toHtmlEscaped());
+    return item;
+}
+
+void MainWindow::discardUnusedNodes(const QSet<ID> &used)
+{
+    for (auto it = m_nodeItems.begin(); it != m_nodeItems.end();)
+    {
+        if (used.contains(it.key()))
+        {
+            ++it;
+            continue;
+        }
+        delete it.value();
+        it = m_nodeItems.erase(it);
+    }
+}
+
 void MainWindow::rebuildCanvas() {
-    m_nodeItems.clear();
-    m_scene->clear();
+    m_motion->settle(false);
+    QMap<ID, QPointF> oldPositions;
+    const bool animate = m_view->isVisible() && !m_canvasTitleEdit && !m_keepCanvasView &&
+                         m_canvasSheet == m_doc->project().activeSheetId &&
+                         m_canvasProject == m_doc->project().id && !m_nodeItems.isEmpty() &&
+                         m_nodeItems.size() <= 120;
+    if (animate)
+        for (auto it = m_nodeItems.cbegin(); it != m_nodeItems.cend(); ++it)
+            oldPositions.insert(it.key(), it.value()->pos());
+    const auto &project = m_doc->project();
+    if (m_canvasSheet != project.activeSheetId || m_canvasProject != project.id)
+    {
+        m_nodeItems.clear();
+        m_scene->clear();
+        m_canvasSheet = project.activeSheetId;
+        m_canvasProject = project.id;
+    }
     m_canvasError.clear();
-    const TreeSheet *sheet = activeTreeSheet();
+    const auto *preview = m_canvasTitleEdit && m_canvasTitleEdit->preview &&
+                                  m_canvasTitleEdit->sheetId == project.activeSheetId
+                              ? &*m_canvasTitleEdit->preview
+                              : nullptr;
+    const TreeSheet *sheet = preview ? std::get_if<TreeSheet>(preview) : activeTreeSheet();
     m_editorNote.clear();
     if (sheet == nullptr)
     {
-        if (const auto *flow = activeFlowSheet())
+        QList<QGraphicsItem *> decoration;
+        for (auto *item : m_scene->items())
+            if (!item->parentItem() && !dynamic_cast<NodeItem *>(item))
+                decoration.append(item);
+        qDeleteAll(decoration);
+        if (const auto *flow = preview ? std::get_if<FlowSheet>(preview) : activeFlowSheet())
             rebuildFlowCanvas(*flow);
+        else
+            discardUnusedNodes({});
         syncCanvasSelection();
         m_scene->setSceneRect(
             m_scene->itemsBoundingRect()
@@ -2121,7 +2293,7 @@ void MainWindow::rebuildCanvas() {
     if (m_branchFocus && m_branchFocus->sheetId == display.id &&
         display.nodes.contains(m_branchFocus->nodeId))
         display.nodes[m_branchFocus->nodeId].collapsed = false;
-    ID ancestor = m_selectedNodeId;
+    ID ancestor = m_canvasTitleEdit ? m_canvasTitleEdit->previewId : m_selectedNodeId;
     while (display.nodes.contains(ancestor))
     {
         const auto parent = display.nodes.value(ancestor).parentId;
@@ -2135,6 +2307,14 @@ void MainWindow::rebuildCanvas() {
     for (auto it = display.nodes.constBegin(); it != display.nodes.constEnd(); ++it)
     {
         const NodeStyle style = NodeItem::resolvedStyle(display.defaultNodeStyle, it.value().style);
+        const auto font = NodeItem::styledFont(canvasFont(), style);
+        if (const auto *current = m_nodeItems.value(it.key());
+            current && current->matches(it.value(), font, style))
+        {
+            const auto bounds = current->boundingRect();
+            sizes.append({it.key(), bounds.width(), bounds.height()});
+            continue;
+        }
         const NodeItem measured(NodeItem::displayTitle(it.value()),
                                 NodeItem::styledFont(canvasFont(), style), nullptr,
                                 it.value().iconId.value_or(QString()), style, it.value().imagePng);
@@ -2170,6 +2350,8 @@ void MainWindow::rebuildCanvas() {
     }
     if (layoutError.has_value())
     {
+        m_nodeItems.clear();
+        m_scene->clear();
         m_canvasError = layoutError->message;
         m_scene->addText(QStringLiteral("%1：%2").arg(fishbone ? QStringLiteral("无法显示鱼骨图")
                                                                : QStringLiteral("无法显示导图"),
@@ -2183,23 +2365,40 @@ void MainWindow::rebuildCanvas() {
                             : QRectF()));
         return;
     }
+    QSet<ID> visibleNodes;
+    QHash<ID, int> childCounts;
+    for (const auto &child : display.nodes)
+        if (child.parentId)
+            ++childCounts[*child.parentId];
     for (const auto &position : positions)
     {
         const auto node = display.nodes.value(position.id);
         const NodeStyle style = NodeItem::resolvedStyle(display.defaultNodeStyle, node.style);
-        auto *item =
-            new NodeItem(NodeItem::displayTitle(node), NodeItem::styledFont(canvasFont(), style),
-                         nullptr, node.iconId.value_or(QString()), style, node.imagePng);
-        item->setNodeId(position.id);
-        item->enableAddHandle();
+        visibleNodes.insert(node.id);
+        auto *item = canvasItem(node, NodeItem::styledFont(canvasFont(), style), style);
+        item->setFoldHandle(childCounts.value(node.id), node.collapsed);
         if (node.provenance)
             item->setToolTip(
                 QStringLiteral("<span>AI生成 · 模型：%1 · 来源材料：%2</span>")
                     .arg(node.provenance->model.toHtmlEscaped(),
                          node.provenance->sourceParagraphIds.join(", ").toHtmlEscaped()));
         item->setPos(position.x, position.y);
-        m_scene->addItem(item);
-        m_nodeItems.insert(position.id, item);
+    }
+    discardUnusedNodes(visibleNodes);
+    if (animate && visibleNodes.size() <= 120)
+    {
+        QMap<QGraphicsItem *, QPointF> offsets;
+        for (auto it = m_nodeItems.cbegin(); it != m_nodeItems.cend(); ++it)
+        {
+            const auto parent = display.nodes.value(it.key()).parentId;
+            const auto original =
+                oldPositions.value(it.key(), parent ? oldPositions.value(*parent, it.value()->pos())
+                                                    : it.value()->pos());
+            const auto delta = original - it.value()->pos();
+            if (QLineF(QPointF{}, delta).length() > 0.5)
+                offsets.insert(it.value(), delta);
+        }
+        m_motion->moveNodes(std::move(offsets), [this, display] { drawTreeLinks(display); });
     }
     drawTreeLinks(display);
     addTaskBadges();
@@ -2379,26 +2578,38 @@ void MainWindow::updateStatusLine() {
         updateEditorChrome();
         return;
     }
-    const QString state =
-        m_doc->isModified() ? QStringLiteral("已修改") : QStringLiteral("已保存");
+    const QString state = m_doc->isModified() ? QStringLiteral("已修改")
+                                              : (m_filePath.isEmpty() ? QStringLiteral("尚未保存")
+                                                                      : QStringLiteral("已保存"));
     const TreeSheet *sheet = activeTreeSheet();
     const bool ganttDisplayed = m_centralStack->currentIndex() == 1;
     const bool selectedOutsideFilter =
         !m_selectedTaskId.isEmpty() && !isTaskVisibleInGantt(m_selectedTaskId, false);
-    if (auto *showAll = findChild<QPushButton *>("showAllGanttTasks"))
-        showAll->setEnabled(ganttDisplayed && selectedOutsideFilter && !m_ganttTaskLocation);
-    if (auto *restoreFilter = findChild<QPushButton *>("restoreGanttFilter"))
-        restoreFilter->setEnabled(ganttDisplayed && m_ganttTaskLocation);
+    const auto taskAction = [](QPushButton *button, bool available)
+    {
+        if (button)
+        {
+            button->setEnabled(available);
+            button->setVisible(available);
+        }
+    };
+    taskAction(m_showAllTasks, ganttDisplayed && selectedOutsideFilter && !m_ganttTaskLocation);
+    taskAction(m_restoreTaskFilter, ganttDisplayed && m_ganttTaskLocation);
+    taskAction(m_editTaskButton, !m_selectedTaskId.isEmpty());
+    if (m_locateTask)
+        m_locateTask->setVisible(m_locateTask->isEnabled());
     const QString kindLabel =
         ganttDisplayed      ? QStringLiteral("甘特图")
         : sheet             ? (sheet->kind == QStringLiteral("fishbone") ? QStringLiteral("鱼骨图")
                                                                          : QStringLiteral("思维导图"))
         : activeFlowSheet() ? QStringLiteral("流程图")
                             : QStringLiteral("甘特图");
-    QString line = QStringLiteral("%1 · 大纲与画布同步 · 修订 %2 · %3")
-                       .arg(kindLabel)
-                       .arg(m_doc->sessionRevision())
-                       .arg(state);
+    QSet<ID> selected = m_multiSelection;
+    if (!m_selectedNodeId.isEmpty())
+        selected.insert(m_selectedNodeId);
+    QString line = QStringLiteral("%1 · %2").arg(kindLabel, state);
+    if (!ganttDisplayed)
+        line += QStringLiteral(" · 已选 %1 个主题").arg(selected.size());
     if (!sheet && !activeFlowSheet() && !m_doc->project().tasks.isEmpty() &&
         !hasVisibleGanttTasks())
         line +=
@@ -2411,7 +2622,10 @@ void MainWindow::updateStatusLine() {
             line += QStringLiteral(" · 所选任务在筛选外，甘特暂不显示");
     }
     // 恢复快照与正式保存分别显示状态（原设计§8）：备注为最近一次快照写入时间或失败提示
-    if (!m_recoveryNote.isEmpty()) line += QStringLiteral(" · ") + m_recoveryNote;
+    if (m_lastBackupAt)
+        line += m_lastBackupAt->isValid()
+                    ? QStringLiteral(" · %1自动备份").arg(relativeSavedTime(*m_lastBackupAt))
+                    : QStringLiteral(" · 自动备份失败");
     if (!m_canvasError.isEmpty())
         line += QStringLiteral(" · 布局失败：%1").arg(m_canvasError);
     if (!m_editorNote.isEmpty())
@@ -2522,7 +2736,7 @@ bool MainWindow::saveProjectToOwned(const QString& name) {
     m_doc->setClean();
     // 正式保存成功：清除该工程的应用自建恢复快照（与saveProjectTo同规则，§11.3）
     RecoveryService::clear(m_recoveryRoot, m_doc->project().id);
-    m_recoveryNote.clear();
+    m_lastBackupAt.reset();
     m_doc->notifyChanged();
     if (const auto fileStamp = FileService::stamp(path);
         std::holds_alternative<FileService::FileStamp>(fileStamp)) {
@@ -3451,8 +3665,32 @@ void MainWindow::addDecorations(const TreeSheet &sheet)
         if (relation.arrow == "both")
             arrow(start, controlStart);
         if (!relation.label.isEmpty())
-            addText(relation.label, path.pointAtPercent(0.5) + QPointF(-110, -32), pen.color(),
-                    "relationLabel", relation.id);
+        {
+            auto *label = addText(relation.label, {}, pen.color(), "relationLabel", relation.id);
+            label->setTextWidth(-1);
+            const auto size = label->boundingRect();
+            const auto middle = path.pointAtPercent(.5);
+            QPointF at(middle.x() - size.width() / 2, middle.y() - size.height() - 3);
+            QVector<QRectF> obstacles;
+            for (auto *node : m_nodeItems)
+                obstacles.append(node->sceneBoundingRect().adjusted(-3, -3, 3, 3));
+            // 每次跨过当前相交节点的顶边，有限次后必有空间。
+            for (int pass = 0; pass <= obstacles.size(); ++pass)
+            {
+                const auto previous = at.y();
+                for (const auto &obstacle : obstacles)
+                    if (obstacle.intersects(size.translated(at)))
+                        at.setY(obstacle.top() - size.height() - 1);
+                if (previous == at.y())
+                    break;
+            }
+            label->setPos(at);
+            auto *back = new QGraphicsRectItem(size, label);
+            back->setFlag(QGraphicsItem::ItemStacksBehindParent);
+            back->setBrush(Qt::white);
+            back->setPen(Qt::NoPen);
+            back->setAcceptedMouseButtons(Qt::NoButton);
+        }
     }
     QRectF allNodes;
     for (const auto *node : m_nodeItems)

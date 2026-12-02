@@ -1,0 +1,59 @@
+{
+  "sourceCommit": "512a0ca6d558db0fe75a5cd7e880b384d06ced52",
+  "checked": 13,
+  "success": true,
+  "projects": [
+    {
+      "file": "01-basic.lingya",
+      "accepted": true
+    },
+    {
+      "file": "02-delete-impact.lingya",
+      "accepted": true
+    },
+    {
+      "file": "03-hundred-nodes.lingya",
+      "accepted": true
+    },
+    {
+      "file": "04-collapsed.lingya",
+      "accepted": true
+    },
+    {
+      "file": "05-flow.lingya",
+      "accepted": true
+    },
+    {
+      "file": "06-offline.lingya",
+      "accepted": true
+    },
+    {
+      "file": "07-gantt-filter.lingya",
+      "accepted": true
+    },
+    {
+      "file": "08-跨表保留学习记录_导图.lingya",
+      "accepted": true
+    },
+    {
+      "file": "09-跨表保留学习记录_鱼骨.lingya",
+      "accepted": true
+    },
+    {
+      "file": "10-讲解路线阻断.lingya",
+      "accepted": true
+    },
+    {
+      "file": "11-文稿引用阻断.lingya",
+      "accepted": true
+    },
+    {
+      "file": "12-AI导图_假响应.lingya",
+      "accepted": true
+    },
+    {
+      "file": "13-AI文稿_假响应.lingya",
+      "accepted": true
+    }
+  ]
+}

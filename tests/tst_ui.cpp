@@ -42,6 +42,7 @@
 #include "features/ReviewService.h"
 #include "graphics/NodeItem.h"
 #include "services/AppearanceService.h"
+#include "services/MindMapImport.h"
 #include "services/ProjectJson.h"
 #include "ui/AiPanel.h"
 #include "ui/HomePage.h"
@@ -61,6 +62,7 @@
 #include <QDoubleSpinBox>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QEnterEvent>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileDialog>
@@ -223,10 +225,24 @@ private slots:
     void homeTemplates_data();
     void homeTemplates();
     void homeRecentsAndCancelProtectContent();
+    void homeRecentSearchAndDuplicateNames();
+    void homeRecentSearchKeepsUnsavedProject();
+    void commandSearchFiltersAndExecutes();
+    void commandSearchHonorsContextAndDismissal();
+    void commandSearchPreservesExistingShortcut();
     void homeRecoveryReturnsToEditor();
     void presentationPlaybackRestoresEditor();
     void exportDialogIsReadOnly();
     void exportCanvasWritesWithoutSelectionState();
+    void sproutOpensAiByClickAndKeyboard();
+    void sproutMovesAcrossMainWindow();
+    void sproutResizesAndRemembersSize();
+    void sproutVisibilityPreference();
+    void sproutPositionAndSizeMenuOnHome();
+    void sproutArrowKeysMoveWithinWindow();
+    void sproutPausedMotionSurvivesReopen();
+    void sproutTransparentAreaPassesClicks_data();
+    void sproutTransparentAreaPassesClicks();
     void aiMapApplyOnceAndUndo();
     void aiStaleProposalKeepsCurrentContent();
     void aiRejectedDraftKeepsPriorPreviewRevision();
@@ -269,6 +285,8 @@ private slots:
     void redoWithEditorFocus_data();
     void redoWithEditorFocus();
     void saveAsDialogRoundTripAndCancel();
+    void foldedXMindCanBeExpandedFromCanvas();
+    void flowBoxSelectsNodes();
     void importExternalMapRoundTrip_data();
     void importExternalMapRoundTrip();
     void svgExportFromEditor();
@@ -306,6 +324,7 @@ private slots:
     void previewZoomAndLongTitle();
     void treeCanvasNodesEdgesSelectionAndRename();
     void treeCanvasHundredNodesRoundTrip();
+    void thousandNodeCanvasReusesGraphics();
     void fishboneCanvasUsesFishboneLayout();
     void fishboneCanvasDeepWideNoOverlap();
     void treeCanvasCollapsedSelectionIsViewOnly();
@@ -555,7 +574,7 @@ private:
         for (QGraphicsItem *item : view->scene()->items())
         {
             auto *edge = dynamic_cast<QGraphicsPathItem *>(item);
-            if (edge == nullptr)
+            if (edge == nullptr || item->data(NodeItem::kFoldRole).isValid())
                 continue;
             ++edges;
             QVERIFY(edge->zValue() < 0);
@@ -1392,12 +1411,12 @@ void TstUi::recoveryOpeningAnotherProjectClearsSnapshotStatus()
     MainWindow window;
     QVERIFY(window.renameRootTo(QStringLiteral("上一工程的未保存主题")));
     QVERIFY(QMetaObject::invokeMethod(&window, "writeRecoverySnapshot"));
-    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("恢复快照")));
+    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("自动备份")));
     const QString another = files.filePath(QStringLiteral("另一工程.lingya"));
     QVERIFY(std::holds_alternative<qint64>(
         FileService::save(another, ProjectFactory::createMindmap(QStringLiteral("另一工程")))));
     QVERIFY(window.openFile(another));
-    QVERIFY(!window.statusBar()->currentMessage().contains(QStringLiteral("恢复快照")));
+    QVERIFY(!window.statusBar()->currentMessage().contains(QStringLiteral("自动备份")));
 }
 
 void TstUi::recoveryProcessCrashEndToEnd()
@@ -1981,7 +2000,8 @@ void TstUi::previewZoomAndLongTitle()
     NodeItem longNode(title, font);
     QCOMPARE(longNode.toolTip(), title);
     QVERIFY(longNode.boundingRect().height() > shortNode.boundingRect().height());
-    QVERIFY(longNode.boundingRect().width() <= 284);
+    QVERIFY(longNode.nodeRect().width() <= 280);
+    QVERIFY(longNode.boundingRect().contains(longNode.nodeRect().adjusted(-4, -4, 4, 4)));
 }
 
 void TstUi::treeCanvasNodesEdgesSelectionAndRename()
@@ -2009,7 +2029,8 @@ void TstUi::treeCanvasNodesEdgesSelectionAndRename()
     int edgeCount = 0;
     for (QGraphicsItem *item : view->scene()->items())
     {
-        if (auto *edge = dynamic_cast<QGraphicsPathItem *>(item))
+        if (auto *edge = dynamic_cast<QGraphicsPathItem *>(item);
+            edge && !item->data(NodeItem::kFoldRole).isValid())
         {
             ++edgeCount;
             QVERIFY(edge->zValue() < 0);
@@ -2039,8 +2060,9 @@ void TstUi::treeCanvasNodesEdgesSelectionAndRename()
     QCOMPARE(dynamic_cast<NodeItem *>(view->scene()->selectedItems().first())->nodeId(), leafId);
     window.findChild<QAction *>(QStringLiteral("fitTopic"))->trigger();
     QCoreApplication::processEvents();
-    const QPoint click =
-        view->mapFromScene(nodes.value(canvasId(QStringLiteral("branch-1")))->pos());
+    auto *otherBranch = nodes.value(canvasId(QStringLiteral("branch-1")));
+    view->ensureVisible(otherBranch);
+    const QPoint click = view->mapFromScene(otherBranch->pos());
     QVERIFY(view->viewport()->rect().contains(click));
     QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, click);
     QCOMPARE(outline->currentItem()->data(0, Qt::UserRole).toString(),
@@ -2114,7 +2136,8 @@ void TstUi::fishboneCanvasUsesFishboneLayout()
     verifyFishboneGeometry(view, 27);
     bool spineFound = false;
     for (QGraphicsItem *item : view->scene()->items())
-        if (auto *edge = dynamic_cast<QGraphicsPathItem *>(item))
+        if (auto *edge = dynamic_cast<QGraphicsPathItem *>(item);
+            edge && !item->data(NodeItem::kFoldRole).isValid())
         {
             const QRectF bounds = edge->path().boundingRect();
             if (bounds.height() == 0 && bounds.width() > 0 && bounds.top() == 0)
@@ -2127,6 +2150,8 @@ void TstUi::fishboneCanvasUsesFishboneLayout()
     const ID reasonId = canvasId(QStringLiteral("fish-1-0-0"));
     window.findChild<QAction *>(QStringLiteral("fitTopic"))->trigger();
     QCoreApplication::processEvents();
+    // 适应保留 75% 的阅读比例，大图平移到需要操作的主题。
+    view->ensureVisible(nodes.value(reasonId));
     const QPoint click = view->mapFromScene(nodes.value(reasonId)->pos());
     QVERIFY(view->viewport()->rect().contains(click));
     QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, click);
@@ -4075,9 +4100,11 @@ void TstUi::editorCrossSheetCutImpactKeepsToken()
     const auto before = ProjectJson::toJson(doc->project());
     const qint64 revision = doc->sessionRevision();
     const bool dirty = doc->isModified();
-    QString message;
-    answerDeletion(QStringLiteral("确定"), &message);
     window.findChild<QAction *>("pasteTopic")->trigger();
+    QVERIFY(!QApplication::activeModalWidget());
+    auto *notice = window.findChild<QLabel *>("canvasNotice");
+    QVERIFY(notice);
+    const auto message = notice->text();
     QVERIFY(message.contains(title));
     QVERIFY(message.contains(QStringLiteral("源节点保留")));
     QCOMPARE(ProjectJson::toJson(doc->project()), before);
@@ -4935,7 +4962,7 @@ void TstUi::offlineReviewGradesAndSourceChanges()
                   QVERIFY(scroll->viewport()->rect().intersects(
                       QRect(grade->mapTo(scroll->viewport(), QPoint()), grade->size())));
                   page->findChild<QPushButton *>("reviewAgain")->click();
-                  QCOMPARE(doc->sessionRevision(), revision);
+                  QCOMPARE(doc->sessionRevision(), revision + 1);
                   QVERIFY(!page->isFinished());
                   page->findChild<QPushButton *>("reviewReveal")->click();
                   page->findChild<QPushButton *>("reviewMastered")->click();
@@ -4943,10 +4970,11 @@ void TstUi::offlineReviewGradesAndSourceChanges()
                   QVERIFY(doc->project().cards.first().lastReviewedAt.has_value());
                   QVERIFY(page->isFinished());
               });
-    QCOMPARE(doc->sessionRevision(), revision + 1);
+    QCOMPARE(doc->sessionRevision(), revision + 2);
     commands->undo();
-    QCOMPARE(doc->project().cards.first().status, QStringLiteral("new"));
+    QVERIFY(doc->project().cards.isEmpty());
     commands->redo();
+    QCOMPARE(doc->project().cards.first().status, QStringLiteral("mastered"));
     const ID sheet = doc->project().activeSheetId;
     QVERIFY(std::holds_alternative<bool>(
         TaskCommands(commands, doc).renameNode(sheet, branch, QStringLiteral("源内容有变化"))));
@@ -5052,7 +5080,10 @@ void TstUi::offlineReviewPicksTopics()
                         auto *topics = chooser->findChild<QTreeWidget *>("reviewTopicTree");
                         auto *add = chooser->findChild<QPushButton *>("confirmReviewTopics");
                         auto *selected = chooser->findChild<QLabel *>("reviewTopicSelectionCount");
-                        QVERIFY(topics && selected && add && !add->isEnabled());
+                        auto *query = chooser->findChild<QLineEdit *>("reviewTopicSearch");
+                        auto *batch =
+                            chooser->findChild<QPushButton *>("selectMatchingReviewTopics");
+                        QVERIFY(topics && selected && add && !add->isEnabled() && query && batch);
                         QCOMPARE(selected->text(), QStringLiteral("已选 0 个主题"));
                         QCOMPARE(topics->topLevelItemCount(), 2);
                         auto *outline = topics->topLevelItem(0);
@@ -5073,7 +5104,7 @@ void TstUi::offlineReviewPicksTopics()
                         QVERIFY(!(emptyRow->flags() & Qt::ItemIsUserCheckable));
                         auto *otherSheet = topics->topLevelItem(1);
                         QCOMPARE(otherSheet->text(0), QStringLiteral("错题分析"));
-                        otherSheet->setExpanded(true);
+                        QVERIFY(!otherSheet->isExpanded());
 
                         const auto clickCheckBox = [topics](QTreeWidgetItem *row)
                         {
@@ -5090,10 +5121,51 @@ void TstUi::offlineReviewPicksTopics()
                                               indicator.center());
                             QCOMPARE(row->checkState(0), Qt::Checked);
                         };
-                        clickCheckBox(targetRow);
-                        clickCheckBox(otherSheet->child(0));
+                        query->setText(QStringLiteral("任务2-1"));
+                        QVERIFY(!emptyRow->isHidden() && !targetRow->isHidden() &&
+                                targetRow->isExpanded());
+                        QVERIFY(existingRow->isHidden() && !batch->isEnabled() &&
+                                !add->isEnabled());
+                        query->setText(QStringLiteral("阶段"));
+                        QVERIFY(batch->isEnabled());
+                        if (reviewing)
+                            QTest::mouseClick(batch, Qt::LeftButton);
+                        else
+                            clickCheckBox(targetRow);
+                        QCOMPARE(targetRow->checkState(0), Qt::Checked);
+                        QCOMPARE(root->checkState(0), Qt::Unchecked);
+                        QVERIFY(!existingRow->data(0, Qt::CheckStateRole).isValid());
+                        QVERIFY(!batch->isEnabled());
+                        QCOMPARE(selected->text(), QStringLiteral("匹配 2 个主题 · 已选 1 个主题"));
+                        QVERIFY(selected->isVisibleTo(chooser));
+                        QTRY_VERIFY(selected->contentsRect().width() >=
+                                    selected->fontMetrics().horizontalAdvance(selected->text()));
+                        const QString captures = qEnvironmentVariable("LINGYA_H065_CAPTURE_DIR");
+                        if (confirm && reviewing && !captures.isEmpty())
+                        {
+                            QVERIFY(QDir().mkpath(captures));
+                            QVERIFY(chooser->grab().save(
+                                QDir(captures).filePath(QStringLiteral("复习选题.png"))));
+                        }
+                        query->setText(QStringLiteral("没有这个主题"));
+                        QVERIFY(outline->isHidden() && otherSheet->isHidden() &&
+                                !batch->isEnabled());
+                        QCOMPARE(selected->text(), QStringLiteral("匹配 0 个主题 · 已选 1 个主题"));
+                        QVERIFY(add->isEnabled());
+                        query->setText(otherSheet->text(0));
+                        QVERIFY(otherSheet->isExpanded() && !otherSheet->child(0)->isHidden());
+                        QTest::mouseClick(batch, Qt::LeftButton);
+                        QCOMPARE(otherSheet->child(0)->checkState(0), Qt::Checked);
+                        query->clear();
+                        QVERIFY(!targetRow->isExpanded() && !otherSheet->isExpanded());
                         QVERIFY(add->isEnabled());
                         QCOMPARE(selected->text(), QStringLiteral("已选 2 个主题"));
+                        if (!confirm)
+                        {
+                            QTest::mouseClick(batch, Qt::LeftButton);
+                            QCOMPARE(root->checkState(0), Qt::Checked);
+                            QVERIFY(!batch->isEnabled());
+                        }
                         const auto capture = qEnvironmentVariable("LINGYA_REVIEW_TOPIC_CAPTURE");
                         if (confirm && reviewing && !capture.isEmpty())
                             QVERIFY(chooser->grab().save(capture));
@@ -5720,6 +5792,17 @@ void TstUi::desktopChromeModesAndResponsiveLayout()
     QVERIFY(window.findChild<QComboBox *>("sheetSelector")->isVisible());
     window.findChild<QAction *>("fitTopic")->trigger();
     save(QStringLiteral("01-主编辑器-1536"));
+    const int fullRibbonHeight = ribbon->height();
+    auto *moreMenu = window.findChild<QToolButton *>("ribbonMore")->menu();
+    auto *compactRibbon = ribbon->findChild<QAction *>("compactRibbon");
+    QVERIFY(compactRibbon);
+    QVERIFY(QMetaObject::invokeMethod(moreMenu, "aboutToShow", Qt::DirectConnection));
+    QVERIFY(moreMenu->actions().contains(compactRibbon));
+    compactRibbon->trigger();
+    QTRY_VERIFY(ribbon->height() + 20 < fullRibbonHeight);
+    QVERIFY(ribbon->currentWidget()->findChild<QLabel *>("ribbonGroupCaption")->isHidden());
+    compactRibbon->trigger();
+    QTRY_VERIFY(ribbon->height() >= fullRibbonHeight);
     window.resize(1366, 768);
     QTest::qWait(30);
     QVERIFY(property->isHidden());
@@ -5732,6 +5815,11 @@ void TstUi::desktopChromeModesAndResponsiveLayout()
     QVERIFY(property->isHidden());
     QVERIFY(window.findChild<QWidget *>("canvasZoomControls")->isVisible());
     QVERIFY(window.findChild<QToolButton *>("ribbonMore")->isVisible());
+    QVERIFY(ribbon->height() + 20 < fullRibbonHeight);
+    QVERIFY(QMetaObject::invokeMethod(moreMenu, "aboutToShow", Qt::DirectConnection));
+    QVERIFY(moreMenu->actions().contains(window.findChild<QAction *>("saveProject")));
+    QVERIFY(!moreMenu->actions().contains(window.findChild<QAction *>("undoEdit")));
+    QVERIFY(!moreMenu->actions().contains(compactRibbon));
     QVERIFY(window.findChild<QToolButton *>("chrome_undoEdit")->isVisible());
     QVERIFY(window.findChild<QToolButton *>("chrome_showSearch")->isVisible());
     QVERIFY(view->width() >= 400);
@@ -6048,6 +6136,43 @@ void TstUi::presentationPlaybackRestoresEditor()
             const auto exit = qScopeGuard([player] { player->reject(); });
             QVERIFY(player->isFullScreen());
             QTest::qWait(5);
+            auto *directory = player->findChild<QComboBox *>("presentationStepDirectory");
+            QVERIFY(directory && directory->count() == 3);
+            QTest::keyClick(player, Qt::Key_End);
+            QCOMPARE(directory->currentIndex(), 2);
+            QVERIFY(!player->findChild<QPushButton *>("presentationNext")->isEnabled());
+            directory->showPopup();
+            auto *choices = directory->view();
+            QTRY_VERIFY(choices->isVisible());
+            QTest::mouseClick(choices->viewport(), Qt::LeftButton, Qt::NoModifier,
+                              choices->visualRect(directory->model()->index(1, 0)).center());
+            QCOMPARE(directory->currentIndex(), 1);
+            QCOMPARE(player->findChild<QLabel *>("presentationVisibleNote")->text(),
+                     route.steps[1].speakerNote);
+            const QString preview = qEnvironmentVariable("LINGYA_H065_CAPTURE_DIR");
+            auto *presenterView = player->findChild<QGraphicsView *>("presentationCanvas");
+            QVERIFY(presenterView);
+            const auto highlightInView = [presenterView] {
+                const auto visible = presenterView->mapToScene(presenterView->viewport()->rect())
+                                         .boundingRect();
+                for (auto *item : presenterView->scene()->items())
+                    if (item->zValue() == 2 && item->type() == QGraphicsPathItem::Type)
+                        return visible.contains(item->sceneBoundingRect());
+                return false;
+            };
+            QTRY_VERIFY(highlightInView());
+            if (!preview.isEmpty()) {
+                // 等镜头完成 300 毫秒的过渡，保留当前步骤的稳定画面。
+                QTest::qWait(350);
+                QVERIFY(QDir().mkpath(preview));
+                QVERIFY(player->grab().save(preview + "/04-讲解步骤.png"));
+            }
+            directory->showPopup();
+            QTest::keyClick(choices, Qt::Key_Escape);
+            QTRY_VERIFY(!choices->isVisible());
+            QVERIFY(player->isVisible());
+            QTest::keyClick(player, Qt::Key_Home);
+            QCOMPARE(directory->currentIndex(), 0);
             QTest::keyClick(player, Qt::Key_Right);
             QVERIFY(player->findChild<QLabel *>("presentationHeading")
                         ->text()
@@ -6410,6 +6535,28 @@ void TstUi::preferencesKeepDocumentAndDefaultShortcuts()
     window.findChild<QAction *>("showPreferences")->trigger();
     QCOMPARE(create->shortcut(), QKeySequence("Ctrl+Alt+J"));
     QVERIFY(qApp->styleSheet().contains("#675087"));
+    QTimer::singleShot(
+        0, &window,
+        [&]
+        {
+            auto *dialog = window.findChild<QDialog *>("preferencesDialog");
+            QVERIFY(dialog);
+            const auto close = qScopeGuard([&] { dialog->reject(); });
+            auto *choice = dialog->findChild<QComboBox *>("preferenceTheme");
+            QVERIFY(choice->findData("system") >= 0 && choice->findData("dark") >= 0);
+            choice->setCurrentIndex(choice->findData("dark"));
+            dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+        });
+    window.findChild<QAction *>("showPreferences")->trigger();
+    QVERIFY(qApp->styleSheet().contains("#18221F"));
+    const auto ribbon = window.findChild<QTabWidget *>("ribbonTabs")->grab().toImage();
+    const int x = ribbon.width() - 8;
+    // 标签右侧的空白应与功能区同色，防止系统样式重画悬空的双线。
+    for (int y = 0; y < 2; ++y)
+        QCOMPARE(ribbon.pixelColor(x, y), ribbon.pixelColor(x, 5));
+    const auto captures = qEnvironmentVariable("LINGYA_H060_CAPTURE_DIR");
+    if (!captures.isEmpty())
+        QVERIFY(window.grab().save(QDir(captures).filePath("深色外观.png")));
     QCOMPARE(ProjectJson::toJson(doc->project()), json);
     QCOMPARE(doc->sessionRevision(), revision);
     QVERIFY(!window.findChild<CommandService *>()->canUndo());
@@ -6614,6 +6761,9 @@ void TstUi::visualControlsStayInsideBounds()
 
 #include "interaction_cases.inc"
 #include "interop_cases.inc"
+#include "sprout_companion_cases.inc"
+#include "home_library_cases.inc"
+#include "command_search_cases.inc"
 
 QTEST_MAIN(TstUi)
 #include "tst_ui.moc"

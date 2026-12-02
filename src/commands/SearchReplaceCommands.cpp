@@ -63,7 +63,7 @@ SearchReplaceCommands::SearchReplaceCommands(CommandService *commands,
 
 std::variant<SearchReplaceCommands::Plan, AppError>
 SearchReplaceCommands::preview(const QString &input, const QString &replacement,
-                               const SearchService::Match *selected) const
+                               const SearchService::Match *selected, const ID &sheetScope) const
 {
     const auto query = input.trimmed();
     if (query.isEmpty())
@@ -103,6 +103,8 @@ SearchReplaceCommands::preview(const QString &input, const QString &replacement,
                 using Node = std::decay_t<decltype(node)>;
                 if constexpr (std::is_same_v<Node, TreeNode>)
                     treeNodes.insert(node.id, &node);
+                if (!sheetScope.isEmpty() && data.id != sheetScope)
+                    continue;
                 if (selected && (selected->kind != "node" || selected->targetId != node.id ||
                                  selected->sheetId != data.id))
                     continue;
@@ -133,6 +135,8 @@ SearchReplaceCommands::preview(const QString &input, const QString &replacement,
     QHash<ID, QString> taskMatches;
     for (const auto &task : project.tasks)
     {
+        if (!SearchService::taskInScope(project, task, sheetScope))
+            continue;
         if (selected && (selected->kind != "task" || selected->targetId != task.id))
             continue;
         const auto *source = task.source ? treeNodes.value(task.source->nodeId) : nullptr;

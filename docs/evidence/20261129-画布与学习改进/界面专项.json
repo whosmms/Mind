@@ -1,0 +1,20 @@
+{
+  "sourceCommit": "bb14e0a7ca36349f16203fabe10bca71c59cd055",
+  "modes": {
+    "normal": {
+      "passed": 8,
+      "failed": 0,
+      "skipped": 0
+    },
+    "scaled": {
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0
+    },
+    "dual": {
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0
+    }
+  }
+}

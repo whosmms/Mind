@@ -1,0 +1,21 @@
+{
+    "alpha": 0,
+    "devicePixelRatio": 1.5,
+    "hitCompanion": false,
+    "keyDx": 8,
+    "keyDy": 0,
+    "localX": 2,
+    "localY": 26,
+    "menu": [
+        "停靠位置",
+        "大小",
+        "暂停动作",
+        "关闭小灵芽"
+    ],
+    "platform": "windows",
+    "qwindowCompanionClicks": 0,
+    "qwindowUnderlyingButtonClicks": 1,
+    "sourceFingerprint": "cpp:5CD2005A7D23C8A9BC0BFB6F0EC4CF4CFE4C1A1A57CB49C7E007CB33299F80F6,h:A1F5DF0ACC129AD85CF945D8C0328F85B5D4D2CEB07752BE47458964FFE5B22F",
+    "wmCompanionClicks": 0,
+    "wmUnderlyingButtonClicks": 1
+}

@@ -1,9 +1,12 @@
 #include "ui/HomePage.h"
 #include <QDateTime>
+#include <QDir>
 #include <QFileInfo>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QPainter>
@@ -11,20 +14,44 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
+#include <QShortcut>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <algorithm>
 
 namespace lingya
 {
 namespace
 {
-QIcon preview(const QString &kind)
+// 同名工程只显示足以区分它们的末几级目录，完整路径仍可从提示中查看。
+QString distinguishingFolder(const QString &folder, const QStringList &folders)
+{
+    if (folders.size() < 2)
+        return {};
+    for (int levels = 1; levels <= folder.count('/') + 1; ++levels)
+    {
+        const QString tail = folder.section('/', -levels);
+        if (tail.isEmpty())
+            continue;
+        if (std::none_of(
+                folders.cbegin(), folders.cend(),
+                [&](const QString &other)
+                {
+                    return other != folder &&
+                           other.section('/', -levels).compare(tail, Qt::CaseInsensitive) == 0;
+                }))
+            return QDir::toNativeSeparators(tail);
+    }
+    return QDir::toNativeSeparators(folder);
+}
+
+QIcon preview(const QString &kind, const QColor &accent)
 {
     QPixmap image(240, 112);
     image.fill(Qt::transparent);
     QPainter p(&image);
     p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(QColor("#247A62"), 2));
+    p.setPen(QPen(accent, 2));
     p.setBrush(QColor("#DDF2E7"));
     const auto node = [&p](qreal x, qreal y, qreal w = 38)
     { p.drawRoundedRect(QRectF(x, y, w, 24), 7, 7); };
@@ -58,7 +85,7 @@ QIcon preview(const QString &kind)
         for (int x = 30; x < 230; x += 36)
             line(x, 12, x, 102);
         p.setPen(Qt::NoPen);
-        p.setBrush(QColor("#247A62"));
+        p.setBrush(accent);
         p.drawRoundedRect(QRectF(30, 18, 82, 18), 5, 5);
         p.setBrush(QColor("#91CEB3"));
         p.drawRoundedRect(QRectF(78, 46, 90, 18), 5, 5);
@@ -73,7 +100,7 @@ QIcon preview(const QString &kind)
             line(120, 56, a.x(), a.y());
             node(a.x() - 26, a.y() - 12, 52);
         }
-        p.setBrush(QColor("#247A62"));
+        p.setBrush(accent);
         node(92, 43, 56);
     }
     return QIcon(image);
@@ -100,10 +127,6 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     navLayout->addWidget(active);
     auto *recentNav = new QPushButton(QStringLiteral("最近工程"), nav);
     navLayout->addWidget(recentNav);
-    auto *continueNav = new QPushButton(QStringLiteral("返回编辑器"), nav);
-    continueNav->setObjectName("homeContinue");
-    navLayout->addWidget(continueNav);
-    connect(continueNav, &QPushButton::clicked, this, &HomePage::continueRequested);
     navLayout->addStretch();
     auto *preferences = new QPushButton(QStringLiteral("设置与帮助"), nav);
     preferences->setObjectName("homePreferences");
@@ -117,21 +140,31 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     auto *main = new QWidget(scroll);
     main->setObjectName("homeWorkspace");
     auto *content = new QVBoxLayout(main);
+    m_sections = content;
     content->setContentsMargins(36, 30, 36, 30);
     content->setSpacing(22);
     content->setAlignment(Qt::AlignTop);
     auto *hero = new QWidget(main);
     hero->setObjectName("homeHero");
     auto *heroLayout = new QVBoxLayout(hero);
-    heroLayout->setContentsMargins(24, 24, 24, 24);
-    auto *title = new QLabel(QStringLiteral("欢迎使用 灵芽思维"), hero);
-    title->setObjectName("homeTitle");
-    title->setWordWrap(true);
-    heroLayout->addWidget(title);
+    heroLayout->setContentsMargins(22, 16, 22, 16);
+    auto *projectHeading = new QLabel(QStringLiteral("当前工程"), hero);
+    projectHeading->setProperty("secondary", true);
+    heroLayout->addWidget(projectHeading);
+    m_current = new QLabel(hero);
+    m_current->setObjectName("homeCurrentProject");
+    m_current->setTextFormat(Qt::PlainText);
+    m_current->setWordWrap(true);
+    setCurrentTitle({});
+    heroLayout->addWidget(m_current);
     auto *actions = new QHBoxLayout;
+    auto *resume = new QPushButton(QStringLiteral("继续编辑"), hero);
+    resume->setObjectName("homeContinue");
+    resume->setProperty("primary", true);
+    connect(resume, &QPushButton::clicked, this, &HomePage::continueRequested);
+    actions->addWidget(resume);
     auto *open = new QPushButton(QStringLiteral("打开工程"), hero);
     open->setObjectName("homeOpenProject");
-    open->setProperty("primary", true);
     connect(open, &QPushButton::clicked, this, &HomePage::openRequested);
     actions->addWidget(open);
     actions->addStretch();
@@ -139,10 +172,13 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     content->addWidget(hero);
     auto *heading = new QLabel(QStringLiteral("从模板开始"), main);
     heading->setProperty("sectionTitle", true);
-    content->addWidget(heading);
-    auto *gallery = new QPushButton(QStringLiteral("浏览24种结构与场景模板…"), main);
+    auto *templateHeader = new QHBoxLayout;
+    templateHeader->addWidget(heading);
+    templateHeader->addStretch();
+    auto *gallery = new QPushButton(QStringLiteral("全部 24 个模板…"), main);
     gallery->setObjectName("homeTemplateLibrary");
-    content->addWidget(gallery, 0, Qt::AlignLeft);
+    templateHeader->addWidget(gallery);
+    content->addLayout(templateHeader);
     connect(gallery, &QPushButton::clicked, this, &HomePage::templateGalleryRequested);
     auto *cards = new QWidget(main);
     m_cardLayout = new QGridLayout(cards);
@@ -156,7 +192,8 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
         auto *button = new QPushButton(names.at(i), cards);
         button->setObjectName(QStringLiteral("homeTemplate_") + kinds.at(i));
         button->setProperty("templateCard", true);
-        button->setIcon(preview(kinds.at(i)));
+        button->setProperty("diagramKind", kinds.at(i));
+        button->setIcon(preview(kinds.at(i), m_previewAccent));
         button->setIconSize(QSize(100, 48));
         button->setFixedHeight(108);
         button->setMinimumWidth(0);
@@ -166,26 +203,33 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     }
     arrangeCards();
     content->addWidget(cards);
-    m_current = new QLabel(main);
-    m_current->setObjectName("homeCurrentProject");
-    m_current->setTextFormat(Qt::PlainText);
-    m_current->setWordWrap(true);
-    content->addWidget(m_current);
-    auto *recentHeading = new QLabel(QStringLiteral("最近工程"), main);
+    m_recentSection = new QWidget(main);
+    auto *recentLayout = new QVBoxLayout(m_recentSection);
+    recentLayout->setContentsMargins(0, 0, 0, 0);
+    auto *recentHeader = new QHBoxLayout;
+    auto *recentHeading = new QLabel(QStringLiteral("最近工程"), m_recentSection);
     recentHeading->setProperty("sectionTitle", true);
-    content->addWidget(recentHeading);
-    m_empty =
-        new QLabel(QStringLiteral("还没有最近工程。选择上方模板，或打开本地 .lingya 文件。"), main);
+    recentHeader->addWidget(recentHeading);
+    recentHeader->addStretch();
+    m_recentSearch = new QLineEdit(m_recentSection);
+    m_recentSearch->setObjectName("homeRecentSearch");
+    m_recentSearch->setAccessibleName(QStringLiteral("搜索最近工程"));
+    m_recentSearch->setPlaceholderText(QStringLiteral("搜索工程名或文件夹（Ctrl+F）"));
+    m_recentSearch->setClearButtonEnabled(true);
+    recentHeader->addWidget(m_recentSearch, 2);
+    recentLayout->addLayout(recentHeader);
+    m_empty = new QLabel(m_recentSection);
     m_empty->setObjectName("homeRecentEmpty");
     m_empty->setWordWrap(true);
-    content->addWidget(m_empty);
-    m_recents = new QListWidget(main);
+    recentLayout->addWidget(m_empty);
+    m_recents = new QListWidget(m_recentSection);
     m_recents->setObjectName("homeRecentFiles");
-    m_recents->setMinimumHeight(150);
+    m_recents->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_recents->setTextElideMode(Qt::ElideRight);
     m_recents->setIconSize(QSize(118, 55));
     m_recents->setContextMenuPolicy(Qt::CustomContextMenu);
-    content->addWidget(m_recents, 1);
+    recentLayout->addWidget(m_recents);
+    content->addWidget(m_recentSection);
     content->addStretch(1);
     connect(m_recents, &QListWidget::itemActivated, this, [this](QListWidgetItem *item)
             { emit recentRequested(item->data(Qt::UserRole).toString()); });
@@ -208,12 +252,36 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
                     ->setObjectName("removeRecentFile");
                 menu.exec(m_recents->viewport()->mapToGlobal(point));
             });
-    connect(recentNav, &QPushButton::clicked, this,
-            [this, scroll]
+    connect(m_recentSearch, &QLineEdit::textChanged, this, &HomePage::filterRecents);
+    connect(m_recentSearch, &QLineEdit::returnPressed, this,
+            [this]
             {
-                scroll->ensureWidgetVisible(m_recents);
-                m_recents->setFocus();
+                const auto *item = m_recents->currentItem();
+                if (item && !item->isHidden())
+                    emit recentRequested(item->data(Qt::UserRole).toString());
             });
+    auto *down = new QShortcut(QKeySequence(Qt::Key_Down), m_recentSearch);
+    down->setContext(Qt::WidgetShortcut);
+    connect(down, &QShortcut::activated, this,
+            [this]
+            {
+                if (m_recents->isVisible())
+                    m_recents->setFocus();
+            });
+    const auto focusRecent = [this, scroll]
+    {
+        scroll->ensureWidgetVisible(m_recentSection);
+        if (m_recentSearch->isVisible())
+        {
+            m_recentSearch->setFocus();
+            m_recentSearch->selectAll();
+        }
+    };
+    connect(recentNav, &QPushButton::clicked, this, focusRecent);
+    auto *find = new QShortcut(QKeySequence::Find, this);
+    find->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(find, &QShortcut::activated, this, focusRecent);
+    filterRecents();
     scroll->setWidget(main);
     root->addWidget(scroll, 1);
 }
@@ -223,23 +291,33 @@ void HomePage::setRecentFiles(const QVector<QString> &paths, const QStringList &
 {
     const auto generation = ++m_recentGeneration;
     m_recents->clear();
-    const QIcon placeholder = preview("mindmap");
+    const QIcon placeholder = m_cards.first()->icon();
+    QHash<QString, QStringList> foldersByTitle;
+    for (const auto &path : paths)
+    {
+        const QFileInfo info(path);
+        foldersByTitle[info.completeBaseName().toCaseFolded()].append(info.absolutePath());
+    }
     for (const QString &path : paths)
     {
         const QFileInfo info(path);
         const bool isPinned = pinned.contains(path, Qt::CaseInsensitive);
-        auto *item = new QListWidgetItem(
-            placeholder,
-            (isPinned ? QStringLiteral("置顶 · ") : QString()) + info.completeBaseName() +
-                QStringLiteral("\n") +
-                (info.isFile() ? QStringLiteral("修改于 %1")
-                                     .arg(info.lastModified().toString("yyyy-MM-dd HH:mm"))
-                               : QStringLiteral("文件已移动或删除")),
-            m_recents);
+        QString title = info.completeBaseName();
+        const auto folder =
+            distinguishingFolder(info.absolutePath(), foldersByTitle.value(title.toCaseFolded()));
+        if (!folder.isEmpty())
+            title += QStringLiteral("  ·  ") + folder;
+        if (isPinned)
+            title.prepend(QStringLiteral("置顶 · "));
+        const QString modified =
+            info.isFile()
+                ? QStringLiteral("修改于 %1").arg(info.lastModified().toString("yyyy-MM-dd HH:mm"))
+                : QStringLiteral("文件已移动或删除");
+        auto *item = new QListWidgetItem(placeholder, title + '\n' + modified, m_recents);
         item->setData(Qt::UserRole, path);
         item->setData(Qt::UserRole + 1, isPinned);
         item->setToolTip(path);
-        item->setSizeHint(QSize(0, 70));
+        item->setSizeHint(QSize(0, qMax(70, m_recents->fontMetrics().height() * 2 + 8)));
         // 大工程保留通用缩略图。小工程逐项加载，首页打开后再刷新预览。
         if (info.isFile() && info.size() <= 512 * 1024)
         {
@@ -260,18 +338,75 @@ void HomePage::setRecentFiles(const QVector<QString> &paths, const QStringList &
                                });
         }
     }
-    m_empty->setVisible(paths.isEmpty());
-    m_recents->setVisible(!paths.isEmpty());
+    const int preferredIndex = paths.isEmpty() ? m_sections->count() - 2 : 1;
+    if (m_sections->indexOf(m_recentSection) != preferredIndex)
+    {
+        m_sections->removeWidget(m_recentSection);
+        m_sections->insertWidget(preferredIndex, m_recentSection);
+    }
+    if (paths.isEmpty())
+        m_recentSearch->clear();
+    filterRecents();
+}
+
+void HomePage::filterRecents()
+{
+    const auto terms = QDir::fromNativeSeparators(m_recentSearch->text())
+                           .simplified()
+                           .split(' ', Qt::SkipEmptyParts);
+    QListWidgetItem *first = nullptr;
+    int visible = 0;
+    for (int i = 0; i < m_recents->count(); ++i)
+    {
+        auto *item = m_recents->item(i);
+        const auto path = QDir::fromNativeSeparators(item->data(Qt::UserRole).toString());
+        const bool matches = std::all_of(terms.cbegin(), terms.cend(), [&](const QString &term)
+                                         { return path.contains(term, Qt::CaseInsensitive); });
+        item->setHidden(!matches);
+        if (matches)
+        {
+            ++visible;
+            if (!first)
+                first = item;
+        }
+    }
+    m_recents->setCurrentItem(first);
+    if (first)
+        m_recents->setFixedHeight(qMin(visible, 3) * first->sizeHint().height() +
+                                  2 * m_recents->frameWidth());
+    m_recents->setVisible(first != nullptr);
+    m_recentSearch->setVisible(m_recents->count() > 0);
+    m_empty->setText(
+        m_recents->count()
+            ? QStringLiteral("未找到匹配的最近工程。")
+            : QStringLiteral("还没有最近工程。选择上方模板，或打开本地 .lingya 文件。"));
+    m_empty->setVisible(!first);
 }
 
 void HomePage::setCurrentTitle(const QString &title)
 {
-    m_current->setText(QStringLiteral("当前工程：%1 · 可随时返回继续编辑").arg(title));
+    m_current->setText(title.trimmed().isEmpty() ? QStringLiteral("未命名导图") : title);
+}
+
+void HomePage::setPreviewAccent(const QColor &accent)
+{
+    if (!accent.isValid() || accent == m_previewAccent)
+        return;
+    m_previewAccent = accent;
+    if (m_cards.isEmpty())
+        return;
+    const auto previous = m_cards.first()->icon().cacheKey();
+    for (auto *button : m_cards)
+        button->setIcon(preview(button->property("diagramKind").toString(), accent));
+    if (m_recents)
+        for (int i = 0; i < m_recents->count(); ++i)
+            if (m_recents->item(i)->icon().cacheKey() == previous)
+                m_recents->item(i)->setIcon(m_cards.first()->icon());
 }
 
 void HomePage::arrangeCards()
 {
-    const int columns = width() >= 1200 ? 4 : 2;
+    const int columns = width() >= 1200 ? 4 : (width() >= 680 ? 2 : 1);
     if (columns == m_columns)
         return;
     m_columns = columns;

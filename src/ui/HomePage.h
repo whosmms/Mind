@@ -1,4 +1,5 @@
 #pragma once
+#include <QColor>
 #include <QIcon>
 #include <QVector>
 #include <QWidget>
@@ -6,8 +7,10 @@
 class QGridLayout;
 class QListWidget;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QResizeEvent;
+class QVBoxLayout;
 
 namespace lingya
 {
@@ -15,6 +18,7 @@ namespace lingya
 class HomePage final : public QWidget
 {
     Q_OBJECT
+    Q_PROPERTY(QColor previewAccent READ previewAccent WRITE setPreviewAccent)
   public:
     explicit HomePage(QWidget *parent = nullptr);
     void setRecentFiles(const QVector<QString> &paths, const QStringList &pinned,
@@ -34,10 +38,20 @@ class HomePage final : public QWidget
     void resizeEvent(QResizeEvent *event) override;
 
   private:
+    QColor previewAccent() const
+    {
+        return m_previewAccent;
+    }
+    void setPreviewAccent(const QColor &accent);
     void arrangeCards();
+    void filterRecents();
     QGridLayout *m_cardLayout = nullptr;
     QVector<QPushButton *> m_cards;
+    QColor m_previewAccent{QStringLiteral("#247A62")};
     QListWidget *m_recents = nullptr;
+    QVBoxLayout *m_sections = nullptr;
+    QWidget *m_recentSection = nullptr;
+    QLineEdit *m_recentSearch = nullptr;
     QLabel *m_empty = nullptr;
     QLabel *m_current = nullptr;
     qsizetype m_recentGeneration = 0;

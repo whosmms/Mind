@@ -72,6 +72,41 @@ QVector<Issue> currentIssues(const Project &project)
     return CheckService::checkProject(display);
 }
 
+QVector<QTreeWidgetItem *> filterReviewTopics(QTreeWidget *tree, const QString &query)
+{
+    QVector<QTreeWidgetItem *> matches;
+    QSet<QTreeWidgetItem *> visibleRows;
+    QSet<QTreeWidgetItem *> parents;
+    bool sheetMatches = false;
+    for (QTreeWidgetItemIterator it(tree); *it; ++it)
+    {
+        auto *row = *it;
+        if (!row->parent())
+        {
+            sheetMatches = row->text(0).contains(query, Qt::CaseInsensitive);
+            continue;
+        }
+        if (!sheetMatches && !row->text(0).contains(query, Qt::CaseInsensitive))
+            continue;
+        matches.append(row);
+        if (!query.isEmpty())
+        {
+            visibleRows.insert(row);
+            for (auto *ancestor = row->parent(); ancestor && !parents.contains(ancestor);
+                 ancestor = ancestor->parent())
+                parents.insert(ancestor);
+        }
+    }
+    for (QTreeWidgetItemIterator it(tree); *it; ++it)
+    {
+        auto *row = *it;
+        row->setHidden(!query.isEmpty() && !visibleRows.contains(row) && !parents.contains(row));
+        if (parents.contains(row))
+            row->setExpanded(true);
+    }
+    return matches;
+}
+
 QVector<ReviewCommands::Source> chooseReviewTopics(QWidget *parent, const Project &project,
                                                    const ID &sheetId, const QSet<ID> &topicsInScope)
 {
@@ -86,6 +121,18 @@ QVector<ReviewCommands::Source> chooseReviewTopics(QWidget *parent, const Projec
         &dialog);
     intro->setWordWrap(true);
     layout->addWidget(intro);
+    auto *search = new QLineEdit(&dialog);
+    search->setObjectName("reviewTopicSearch");
+    search->setPlaceholderText(QStringLiteral("搜索主题或工作表"));
+    search->setAccessibleName(search->placeholderText());
+    search->setClearButtonEnabled(true);
+    auto *selectMatches = new QPushButton(&dialog);
+    selectMatches->setObjectName("selectMatchingReviewTopics");
+    selectMatches->setAutoDefault(false);
+    auto *searchRow = new QHBoxLayout;
+    searchRow->addWidget(search, 1);
+    searchRow->addWidget(selectMatches);
+    layout->addLayout(searchRow);
     auto *tree = new QTreeWidget(&dialog);
     tree->setObjectName("reviewTopicTree");
     tree->setHeaderLabels({QStringLiteral("工作表与主题"), QStringLiteral("建卡状态")});
@@ -166,18 +213,63 @@ QVector<ReviewCommands::Source> chooseReviewTopics(QWidget *parent, const Projec
     add->setEnabled(false);
     auto *selected = new QLabel(QStringLiteral("已选 0 个主题"), &dialog);
     selected->setObjectName("reviewTopicSelectionCount");
-    QObject::connect(tree, &QTreeWidget::itemChanged, &dialog,
-                     [add, selected, checkedSources]
+    selected->setWordWrap(true);
+    QVector<QTreeWidgetItem *> matches = filterReviewTopics(tree, {});
+    QSet<QTreeWidgetItem *> expandedBeforeSearch;
+    bool searching = false;
+    const auto refreshSelection = [&]
+    {
+        const auto count = checkedSources().size();
+        add->setEnabled(count > 0);
+        const QString total = QStringLiteral("已选 %1 个主题").arg(count);
+        selected->setText(searching
+                              ? QStringLiteral("匹配 %1 个主题 · %2").arg(matches.size()).arg(total)
+                              : total);
+        selectMatches->setText(searching ? QStringLiteral("勾选匹配项")
+                                         : QStringLiteral("勾选全部可用"));
+        selectMatches->setEnabled(
+            std::any_of(matches.cbegin(), matches.cend(),
+                        [](const auto *row)
+                        {
+                            return row->data(0, Qt::CheckStateRole).isValid() &&
+                                   row->checkState(0) == Qt::Unchecked;
+                        }));
+    };
+    QObject::connect(search, &QLineEdit::textChanged, &dialog,
+                     [&](const QString &text)
                      {
-                         const auto count = checkedSources().size();
-                         add->setEnabled(count > 0);
-                         selected->setText(QStringLiteral("已选 %1 个主题").arg(count));
+                         const QString query = text.trimmed();
+                         if (!searching && !query.isEmpty())
+                         {
+                             for (QTreeWidgetItemIterator it(tree); *it; ++it)
+                                 if ((*it)->isExpanded())
+                                     expandedBeforeSearch.insert(*it);
+                         }
+                         matches = filterReviewTopics(tree, query);
+                         if (searching && query.isEmpty())
+                         {
+                             for (QTreeWidgetItemIterator it(tree); *it; ++it)
+                                 (*it)->setExpanded(expandedBeforeSearch.contains(*it));
+                             expandedBeforeSearch.clear();
+                         }
+                         searching = !query.isEmpty();
+                         refreshSelection();
                      });
+    QObject::connect(selectMatches, &QPushButton::clicked, &dialog,
+                     [&]
+                     {
+                         const QSignalBlocker blocker(tree);
+                         for (auto *row : matches)
+                             if (row->data(0, Qt::CheckStateRole).isValid())
+                                 row->setCheckState(0, Qt::Checked);
+                         refreshSelection();
+                     });
+    QObject::connect(tree, &QTreeWidget::itemChanged, &dialog, refreshSelection);
+    refreshSelection();
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     auto *footer = new QHBoxLayout;
-    footer->addWidget(selected);
-    footer->addStretch();
+    footer->addWidget(selected, 1);
     footer->addWidget(buttons);
     layout->addLayout(footer);
     const auto available = parent->screen()->availableGeometry();
@@ -302,24 +394,29 @@ void MainWindow::buildOfflineActions(QMenu *viewMenu)
     m_taskTable->setSelectionMode(QAbstractItemView::SingleSelection);
     m_taskTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_taskTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    m_taskTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     layout->addWidget(m_taskTable);
     auto *filterActions = new QHBoxLayout;
     auto *showAll = new QPushButton(QStringLiteral("显示全部任务"), panel);
+    m_showAllTasks = showAll;
     showAll->setObjectName("showAllGanttTasks");
     showAll->setEnabled(false);
     showAll->setToolTip(QStringLiteral("临时显示被筛选隐藏的所选任务，不修改工作表筛选。"));
     filterActions->addWidget(showAll);
     auto *restoreFilter = new QPushButton(QStringLiteral("恢复工作表筛选"), panel);
+    m_restoreTaskFilter = restoreFilter;
     restoreFilter->setObjectName("restoreGanttFilter");
     restoreFilter->setEnabled(false);
     restoreFilter->setToolTip(QStringLiteral("结束临时全量显示，恢复当前工作表筛选。"));
     filterActions->addWidget(restoreFilter);
     layout->addLayout(filterActions);
     auto *edit = new QPushButton(QStringLiteral("编辑任务"), panel);
+    m_editTaskButton = edit;
     edit->setObjectName("editTask");
     edit->setToolTip(QStringLiteral("编辑任务名称、日期、进度、负责人和里程碑。"));
     filterActions->addWidget(edit);
     auto *locate = new QPushButton(QStringLiteral("定位主题"), panel);
+    m_locateTask = locate;
     locate->setObjectName("locateTaskSource");
     locate->setToolTip(QStringLiteral("打开所选任务关联的工作表并定位来源主题。"));
     locate->setEnabled(false);
@@ -499,7 +596,7 @@ void MainWindow::refreshOfflineViews()
     if (!found)
     {
         m_selectedTaskId.clear();
-        if (auto *locate = findChild<QPushButton *>("locateTaskSource"))
+        if (auto *locate = m_locateTask.data())
             locate->setEnabled(false);
     }
     else
@@ -554,7 +651,7 @@ void MainWindow::selectTask(ID taskId, bool locateSource)
             m_taskTable->clearSelection();
             m_taskTable->setCurrentIndex({});
         }
-        if (auto *locate = findChild<QPushButton *>("locateTaskSource"))
+        if (auto *locate = m_locateTask.data())
             locate->setEnabled(false);
         if (auto *gantt = qobject_cast<GanttView *>(m_ganttPage))
             gantt->scene()->clearSelection();
@@ -568,7 +665,7 @@ void MainWindow::selectTask(ID taskId, bool locateSource)
         if (task.id != taskId)
             continue;
         m_selectedTaskId = taskId;
-        if (auto *locate = findChild<QPushButton *>("locateTaskSource"))
+        if (auto *locate = m_locateTask.data())
             locate->setEnabled(task.source.has_value());
         {
             const QSignalBlocker blocker(m_taskTable->selectionModel());
@@ -811,7 +908,7 @@ void MainWindow::manageReviewCards(ID cardId, std::optional<ReviewScope> scope)
     list->setObjectName("reviewCards");
     list->setMinimumHeight(112);
     auto *notice = new QLabel(QStringLiteral("来源变化需先更新或保留自定义；来源缺失可转独立卡片。"
-                                             "每个操作立即写入，可在主窗口撤回。"),
+                                             "卡片编辑可撤销，练习评分单独保存。"),
                               &dialog);
     notice->setWordWrap(true);
     auto *page = new ReviewPage(&dialog);

@@ -1,0 +1,12 @@
+sproutSizeSmall sproutTopLeft 53x56 clipped=0 alpha=0 input=0
+sproutSizeSmall sproutTopRight 53x56 clipped=0 alpha=0 input=0
+sproutSizeSmall sproutBottomLeft 53x56 clipped=0 alpha=0 input=0
+sproutSizeSmall sproutBottomRight 53x56 clipped=0 alpha=0 input=0
+sproutSizeStandard sproutTopLeft 76x80 clipped=0 alpha=0 input=0
+sproutSizeStandard sproutTopRight 76x80 clipped=0 alpha=0 input=0
+sproutSizeStandard sproutBottomLeft 76x80 clipped=0 alpha=0 input=0
+sproutSizeStandard sproutBottomRight 76x80 clipped=0 alpha=0 input=0
+sproutSizeLarge sproutTopLeft 122x128 clipped=0 alpha=0 input=0
+sproutSizeLarge sproutTopRight 122x128 clipped=0 alpha=0 input=0
+sproutSizeLarge sproutBottomLeft 122x128 clipped=0 alpha=0 input=0
+sproutSizeLarge sproutBottomRight 122x128 clipped=0 alpha=0 input=0
