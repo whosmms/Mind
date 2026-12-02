@@ -7,6 +7,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPainter>
 #include <QPointer>
 #include <QRegularExpression>
 #include <QTreeWidget>
@@ -82,6 +83,7 @@ class CommandSearch final : public QDialog
                 });
         connect(m_list, &QTreeWidget::itemActivated, this, &CommandSearch::choose);
         connect(m_list, &QTreeWidget::itemClicked, this, &CommandSearch::choose);
+        m_list->ensurePolished();
         refresh();
         m_query->setFocus();
     }
@@ -134,13 +136,31 @@ class CommandSearch final : public QDialog
                 continue;
             auto *row = new QTreeWidgetItem(m_list, {title, entry.location, shortcuts});
             row->setData(0, Qt::UserRole, index);
-            row->setIcon(0, entry.action->icon());
+            row->setIcon(0, resultIcon(entry.action->icon()));
         }
         auto *first = m_list->topLevelItem(0);
         m_list->setVisible(first != nullptr);
         m_empty->setVisible(first == nullptr);
         if (first)
             m_list->setCurrentItem(first);
+    }
+
+    QIcon resultIcon(const QIcon &source) const
+    {
+        const auto colors = m_list->palette();
+        if (source.isNull() || colors.base().color().lightness() >= 128)
+            return source;
+        // 深色底上沿用列表文字色画命令符号，保留原图形与高分屏缩放比例。
+        auto image = source.pixmap(QSize(18, 18), m_list->devicePixelRatioF());
+        if (image.isNull())
+            return source;
+        QPainter painter(&image);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        painter.fillRect(image.rect(), colors.text().color());
+        painter.end();
+        QIcon icon(image);
+        icon.addPixmap(image, QIcon::Selected);
+        return icon;
     }
 
     void choose(QTreeWidgetItem *row)

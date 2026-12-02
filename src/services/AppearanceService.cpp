@@ -138,6 +138,7 @@ QString styleSheet(const QString &theme)
             style.replace(it.key(), it.value(), Qt::CaseInsensitive);
         style += QStringLiteral(
             "QWidget{selection-background-color:#416C59;selection-color:#F7FFFA;}"
+            "QLineEdit{placeholder-text-color:#B6CABE;}"
             "QPushButton:default,QPushButton[primary=true]{background:#377B61;color:#FFFFFF;}"
             "QPushButton[primary=true]:hover{background:#316F58;color:#FFFFFF;}"
             "QPushButton:disabled{background:#25322D;color:#9AADA3;}");

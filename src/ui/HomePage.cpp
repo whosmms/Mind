@@ -45,13 +45,13 @@ QString distinguishingFolder(const QString &folder, const QStringList &folders)
     return QDir::toNativeSeparators(folder);
 }
 
-QIcon preview(const QString &kind)
+QIcon preview(const QString &kind, const QColor &accent)
 {
     QPixmap image(240, 112);
     image.fill(Qt::transparent);
     QPainter p(&image);
     p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(QColor("#247A62"), 2));
+    p.setPen(QPen(accent, 2));
     p.setBrush(QColor("#DDF2E7"));
     const auto node = [&p](qreal x, qreal y, qreal w = 38)
     { p.drawRoundedRect(QRectF(x, y, w, 24), 7, 7); };
@@ -85,7 +85,7 @@ QIcon preview(const QString &kind)
         for (int x = 30; x < 230; x += 36)
             line(x, 12, x, 102);
         p.setPen(Qt::NoPen);
-        p.setBrush(QColor("#247A62"));
+        p.setBrush(accent);
         p.drawRoundedRect(QRectF(30, 18, 82, 18), 5, 5);
         p.setBrush(QColor("#91CEB3"));
         p.drawRoundedRect(QRectF(78, 46, 90, 18), 5, 5);
@@ -100,7 +100,7 @@ QIcon preview(const QString &kind)
             line(120, 56, a.x(), a.y());
             node(a.x() - 26, a.y() - 12, 52);
         }
-        p.setBrush(QColor("#247A62"));
+        p.setBrush(accent);
         node(92, 43, 56);
     }
     return QIcon(image);
@@ -192,7 +192,8 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
         auto *button = new QPushButton(names.at(i), cards);
         button->setObjectName(QStringLiteral("homeTemplate_") + kinds.at(i));
         button->setProperty("templateCard", true);
-        button->setIcon(preview(kinds.at(i)));
+        button->setProperty("diagramKind", kinds.at(i));
+        button->setIcon(preview(kinds.at(i), m_previewAccent));
         button->setIconSize(QSize(100, 48));
         button->setFixedHeight(108);
         button->setMinimumWidth(0);
@@ -290,7 +291,7 @@ void HomePage::setRecentFiles(const QVector<QString> &paths, const QStringList &
 {
     const auto generation = ++m_recentGeneration;
     m_recents->clear();
-    const QIcon placeholder = preview("mindmap");
+    const QIcon placeholder = m_cards.first()->icon();
     QHash<QString, QStringList> foldersByTitle;
     for (const auto &path : paths)
     {
@@ -385,6 +386,22 @@ void HomePage::filterRecents()
 void HomePage::setCurrentTitle(const QString &title)
 {
     m_current->setText(title.trimmed().isEmpty() ? QStringLiteral("未命名导图") : title);
+}
+
+void HomePage::setPreviewAccent(const QColor &accent)
+{
+    if (!accent.isValid() || accent == m_previewAccent)
+        return;
+    m_previewAccent = accent;
+    if (m_cards.isEmpty())
+        return;
+    const auto previous = m_cards.first()->icon().cacheKey();
+    for (auto *button : m_cards)
+        button->setIcon(preview(button->property("diagramKind").toString(), accent));
+    if (m_recents)
+        for (int i = 0; i < m_recents->count(); ++i)
+            if (m_recents->item(i)->icon().cacheKey() == previous)
+                m_recents->item(i)->setIcon(m_cards.first()->icon());
 }
 
 void HomePage::arrangeCards()

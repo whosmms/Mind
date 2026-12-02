@@ -437,7 +437,10 @@ void MainWindow::playPresentation(const PresentationRoute &route, QScreen *audie
     noteScroll->setWidgetResizable(true);
     noteScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     noteScroll->setMinimumHeight(dual ? 100 : 60);
-    noteScroll->setMaximumHeight(dual ? 220 : 160);
+    // 单屏放映时，备注最多占屏高的五分之一，长备注在面板内滚动，留出画布空间。
+    const int sharedNoteHeight =
+        presenterScreen ? qBound(60, presenterScreen->geometry().height() / 5, 160) : 160;
+    noteScroll->setMaximumHeight(dual ? 220 : sharedNoteHeight);
     note->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     note->setMargin(10);
     note->setStyleSheet(QStringLiteral("font-size:18px;"));
@@ -460,7 +463,6 @@ void MainWindow::playPresentation(const PresentationRoute &route, QScreen *audie
         upNext->addWidget(following, 1);
         column->addLayout(upNext);
     }
-    auto *row = new QHBoxLayout;
     auto *previous = new QPushButton(QStringLiteral("← 上一步"), &player),
          *next = new QPushButton(QStringLiteral("下一步 →"), &player),
          *pause = new QPushButton(QStringLiteral("暂停计时"), &player),
@@ -482,14 +484,25 @@ void MainWindow::playPresentation(const PresentationRoute &route, QScreen *audie
     time->setObjectName("presentationTime");
     time->setStyleSheet(QStringLiteral("font-size:24px;font-weight:600;"));
     time->setAccessibleName(QStringLiteral("讲解用时"));
-    row->addWidget(previous);
-    row->addWidget(next);
-    row->addWidget(pause);
-    row->addWidget(showNote);
-    row->addStretch();
-    row->addWidget(time);
-    row->addWidget(exit);
-    column->addLayout(row);
+    auto *navigation = new QHBoxLayout;
+    navigation->addWidget(previous);
+    navigation->addWidget(next);
+    navigation->addWidget(pause);
+    auto *options = new QHBoxLayout;
+    options->addWidget(showNote);
+    options->addStretch();
+    options->addWidget(time);
+    options->addWidget(exit);
+    auto *controls = new QBoxLayout(QBoxLayout::LeftToRight);
+    controls->addLayout(navigation);
+    controls->addLayout(options, 1);
+    column->addLayout(controls);
+    // 用当前主题的真实按钮宽度决定是否换行，避免小屏全屏时底部控件撑宽窗口。
+    player.ensurePolished();
+    const auto margins = column->contentsMargins();
+    if (presenterScreen && controls->sizeHint().width() + margins.left() + margins.right() >
+                               presenterScreen->geometry().width())
+        controls->setDirection(QBoxLayout::TopToBottom);
     const auto update = [&]
     {
         const auto step = controller.current();

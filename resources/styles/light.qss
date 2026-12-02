@@ -111,6 +111,7 @@ QPushButton[primary="true"]:hover { background: #1C6853; color: #FFFFFF; }
 QPushButton[primary="true"]:disabled { background: #F6F8F5; color: #A4B1A9; border-color: #DDE6DF; }
 QLabel[validationError="true"] { color: #A83636; font-size: 12px; }
 QWidget#homePage, QWidget#homeWorkspace { background: #F6F8F5; }
+QWidget#homePage { qproperty-previewAccent: #247A62; }
 QWidget#homeNavigation { background: #EDF6F0; border-right: 1px solid #DDE6DF; }
 QLabel#homeBrand { color: #247A62; font-size: 20px; font-weight: 600; }
 QLabel#homeActiveNavigation { background: #DDF2E7; color: #247A62; border-radius: 6px; padding: 10px; }
