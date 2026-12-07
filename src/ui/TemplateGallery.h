@@ -11,6 +11,6 @@ class TemplateGallery : public QDialog
     explicit TemplateGallery(bool allowStructure, QWidget *parent = nullptr);
     QString templateId, layoutCode;
     static QIcon preview(const QString &id);
-    static QIcon preview(const Project &project);
+    static QIcon recentPreview(const Project &project);
 };
 } // namespace lingya

@@ -46,6 +46,7 @@
 #include "services/ProjectJson.h"
 #include "ui/AiPanel.h"
 #include "ui/HomePage.h"
+#include "ui/TemplateGallery.h"
 #include "ui/IssuePanel.h"
 #include "ui/ReviewPage.h"
 #include <QAbstractButton>
@@ -226,6 +227,7 @@ private slots:
     void homeTemplates();
     void homeRecentsAndCancelProtectContent();
     void homeRecentSearchAndDuplicateNames();
+    void recentThumbnailsAndScenarioTemplates();
     void homeRecentSearchKeepsUnsavedProject();
     void commandSearchFiltersAndExecutes();
     void commandSearchHonorsContextAndDismissal();

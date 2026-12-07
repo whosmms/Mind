@@ -1,3 +1,92 @@
+void TstUi::recentThumbnailsAndScenarioTemplates()
+{
+    auto single = ProjectFactory::createMindmap("保存测试");
+    auto &tree = std::get<TreeSheet>(single.sheets.first());
+    tree.nodes[tree.rootId].title = "中文标题";
+    const auto render = [](const Project &p)
+    { return TemplateGallery::recentPreview(p).pixmap(QSize(92, 44), 1.0).toImage(); };
+    const auto cover = render(single);
+    QVERIFY(!cover.isNull());
+    tree.nodes[tree.rootId].title = "恢复快照验收";
+    QCOMPARE(render(single), cover);
+    const auto flow = std::get<Project>(TemplateLibrary::create("flow-ticket"));
+    single.sheets.append(flow.sheets.first());
+    single.activeSheetId = flow.activeSheetId;
+    QVERIFY(render(single) != cover);
+    QCOMPARE(render(single), render(flow));
+
+    QTemporaryDir files;
+    QVERIFY(files.isValid());
+    QSettings settings;
+    const auto oldRecents = settings.value("recentFiles");
+    const auto oldPins = settings.value("pinnedRecentFiles");
+    const auto singlePath = files.filePath("保存测试.lingya");
+    const auto flowPath = files.filePath("工单分流.lingya");
+    const auto restore = qScopeGuard(
+        [&]
+        {
+            for (const auto &[key, value] :
+                 {std::pair{QStringLiteral("recentFiles"), oldRecents},
+                  std::pair{QStringLiteral("pinnedRecentFiles"), oldPins}})
+                if (value.isValid())
+                    settings.setValue(key, value);
+                else
+                    settings.remove(key);
+        });
+    settings.remove("recentFiles");
+    settings.remove("pinnedRecentFiles");
+    single.activeSheetId = std::get<TreeSheet>(single.sheets.first()).id;
+    QVERIFY(std::holds_alternative<qint64>(FileService::save(singlePath, single)));
+    QVERIFY(std::holds_alternative<qint64>(FileService::save(flowPath, flow)));
+    SettingsService::addRecentFile(flowPath);
+    SettingsService::addRecentFile(singlePath);
+    MainWindow window;
+    window.resize(920, 640);
+    window.show();
+    window.showHomePage();
+    auto *list = window.findChild<QListWidget *>("homeRecentFiles");
+    QVERIFY(list);
+    auto *search = window.findChild<QLineEdit *>("homeRecentSearch");
+    QVERIFY(search);
+    search->setText(files.path());
+    auto *row = list->currentItem();
+    QVERIFY(row && row->text().contains("保存测试"));
+    QTRY_COMPARE(row->icon().pixmap(QSize(92, 44), 1.0).toImage(), cover);
+    const auto capture = qEnvironmentVariable("LINGYA_H066_CAPTURE_DIR");
+    if (!capture.isEmpty())
+        QVERIFY(list->grab().save(QDir(capture).filePath("最近工程.png")));
+    auto *gallery = window.findChild<QPushButton *>("homeTemplateLibrary");
+    QVERIFY(gallery && gallery->text().contains("40"));
+    QTimer::singleShot(0, &window,
+                       [&]
+                       {
+                           auto *dialog = window.findChild<QDialog *>("templateGallery");
+                           QVERIFY(dialog);
+                           const auto close = qScopeGuard(
+                               [&]
+                               {
+                                   if (dialog->isVisible())
+                                       dialog->reject();
+                               });
+                           auto *query = dialog->findChild<QLineEdit *>("templateSearch");
+                           auto *matches = dialog->findChild<QListWidget *>("templateMatches");
+                           QVERIFY(query && matches);
+                           query->setText("甘特图 布展");
+                           QVERIFY(matches->currentItem());
+                           QCOMPARE(matches->currentItem()->data(Qt::UserRole).toString(),
+                                    QString("gantt-exhibit"));
+                           if (!capture.isEmpty())
+                               QVERIFY(dialog->grab().save(QDir(capture).filePath("展览模板.png")));
+                           QTest::keyClick(query, Qt::Key_Return);
+                       });
+    gallery->click();
+    const auto &created = window.findChild<ProjectDocument *>()->project();
+    QVERIFY(std::holds_alternative<GanttSheet>(created.sheets.first()));
+    QCOMPARE(created.tasks.size(), 6);
+    QCOMPARE(created.tasks.at(4).predecessorIds.size(), 2);
+    QVERIFY(created.tasks.last().milestone);
+}
+
 void TstUi::homeRecentSearchAndDuplicateNames()
 {
     QTemporaryDir files;

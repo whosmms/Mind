@@ -276,9 +276,19 @@ void TstCanvas::allTemplates_data()
 {
     QTest::addColumn<QString>("id");
     const auto all = TemplateLibrary::entries();
-    QCOMPARE(all.size(), 24);
+    QSet<QString> ids;
+    QMap<QString, int> totals;
     for (const auto &entry : all)
+    {
+        QVERIFY(!ids.contains(entry.id));
+        ids.insert(entry.id);
+        ++totals[entry.kind];
         QTest::newRow(entry.id.toLatin1().constData()) << entry.id;
+    }
+    QCOMPARE(totals.value("mindmap"), 12);
+    QCOMPARE(totals.value("fishbone"), 8);
+    QCOMPARE(totals.value("flowchart"), 12);
+    QCOMPARE(totals.value("gantt"), 8);
 }
 void TstCanvas::allTemplates()
 {

@@ -1661,7 +1661,7 @@ void MainWindow::showVersionHistory()
                     return;
                 }
                 copy = std::move(std::get<Project>(result));
-                thumbnail->setPixmap(TemplateGallery::preview(*copy).pixmap(200, 92));
+                thumbnail->setPixmap(TemplateGallery::recentPreview(*copy).pixmap(200, 92));
                 const auto savedTopics = topicCount(*copy);
                 const auto difference = savedTopics - currentTopics;
                 QString description = QStringLiteral("工程：%1\n工作表 %2 张 · 修订 %3")

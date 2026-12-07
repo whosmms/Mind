@@ -1,4 +1,5 @@
 #include "ui/HomePage.h"
+#include "services/TemplateLibrary.h"
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -175,7 +176,8 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     auto *templateHeader = new QHBoxLayout;
     templateHeader->addWidget(heading);
     templateHeader->addStretch();
-    auto *gallery = new QPushButton(QStringLiteral("全部 24 个模板…"), main);
+    auto *gallery = new QPushButton(
+        QStringLiteral("全部 %1 个模板…").arg(TemplateLibrary::entries().size()), main);
     gallery->setObjectName("homeTemplateLibrary");
     templateHeader->addWidget(gallery);
     content->addLayout(templateHeader);
@@ -226,7 +228,7 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     m_recents->setObjectName("homeRecentFiles");
     m_recents->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_recents->setTextElideMode(Qt::ElideRight);
-    m_recents->setIconSize(QSize(118, 55));
+    m_recents->setIconSize(QSize(92, 44));
     m_recents->setContextMenuPolicy(Qt::CustomContextMenu);
     recentLayout->addWidget(m_recents);
     content->addWidget(m_recentSection);

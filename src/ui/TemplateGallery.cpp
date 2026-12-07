@@ -17,26 +17,32 @@
 #include <algorithm>
 namespace lingya
 {
-QIcon TemplateGallery::preview(const QString &id)
+namespace
 {
-    const auto result = TemplateLibrary::create(id);
-    return std::holds_alternative<Project>(result) ? preview(std::get<Project>(result)) : QIcon{};
-}
-
-QIcon TemplateGallery::preview(const Project &p)
+QPixmap renderPreview(const Project &p, bool compact)
 {
     QPixmap pixmap(240, 112);
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
     painter.setRenderHint(QPainter::Antialiasing);
     if (p.sheets.isEmpty())
-        return QIcon{};
+        return {};
+    const auto active = std::find_if(
+        p.sheets.cbegin(), p.sheets.cend(), [&](const Sheet &s)
+        { return std::visit([&](const auto &sheet) { return sheet.id == p.activeSheetId; }, s); });
+    const auto &sheet = active == p.sheets.cend() ? p.sheets.first() : *active;
+    if (compact)
+    {
+        painter.setPen(QPen(QColor("#CADDD3"), 2));
+        painter.setBrush(QColor("#F0F7F3"));
+        painter.drawRoundedRect(QRectF(2, 2, 236, 108), 16, 16);
+    }
     QMap<ID, QPointF> points;
     QMap<ID, QString> titles;
     QVector<QPair<ID, ID>> edges;
     QVector<QLineF> schematic;
     ID root;
-    if (const auto *tree = std::get_if<TreeSheet>(&p.sheets.first()))
+    if (const auto *tree = std::get_if<TreeSheet>(&sheet))
     {
         root = tree->rootId;
         for (const auto &node : tree->nodes)
@@ -68,7 +74,9 @@ QIcon TemplateGallery::preview(const Project &p)
             {
                 if (!n.parentId)
                     continue;
-                const auto point = points[n.id];
+                if (!points.contains(n.id) || !points.contains(*n.parentId))
+                    continue;
+                const auto point = points.value(n.id);
                 tail = qMin(tail, point.x() - 60);
                 if (*n.parentId == root)
                 {
@@ -91,10 +99,10 @@ QIcon TemplateGallery::preview(const Project &p)
         }
         else
             for (const auto &n : tree->nodes)
-                if (n.parentId)
+                if (n.parentId && points.contains(n.id) && points.contains(*n.parentId))
                     edges.append({*n.parentId, n.id});
     }
-    else if (const auto *flow = std::get_if<FlowSheet>(&p.sheets.first()))
+    else if (const auto *flow = std::get_if<FlowSheet>(&sheet))
     {
         for (const auto &n : flow->nodes)
         {
@@ -118,29 +126,72 @@ QIcon TemplateGallery::preview(const Project &p)
         painter.setPen(QPen(QColor("#DDE6DF"), 1));
         for (int x = 20; x < 230; x += 35)
             painter.drawLine(x, 8, x, 102);
-        for (qsizetype i = 0; i < qMin<qsizetype>(p.tasks.size(), 4); ++i)
+        QVector<const Task *> visible;
+        QDate first, last;
+        for (const auto &task : p.tasks)
+        {
+            if (!task.startDate || !task.endDate)
+                continue;
+            visible.append(&task);
+            if (!first.isValid() || *task.startDate < first)
+                first = *task.startDate;
+            if (!last.isValid() || *task.endDate > last)
+                last = *task.endDate;
+            if (visible.size() == 5)
+                break;
+        }
+        const qreal unit = (compact ? 196.0 : 116.0) / qMax<qint64>(1, first.daysTo(last) + 1);
+        for (int i = 0; i < visible.size(); ++i)
         {
             painter.setBrush(QColor(i % 2 ? "#DDF2E7" : "#247A62"));
             painter.setPen(Qt::NoPen);
-            const auto y = 12 + i * 22;
-            painter.drawRoundedRect(QRectF(12 + i * 24, y, 60, 13), 3, 3);
+            const auto &task = *visible.at(i);
+            const qreal y = 10 + i * 19;
+            const qreal x = 16 + first.daysTo(*task.startDate) * unit;
+            const qreal width = qMax(5.0, (task.startDate->daysTo(*task.endDate) + 1) * unit);
+            if (task.milestone)
+                painter.drawPolygon(
+                    QPolygonF{{x, y + 6}, {x + 6, y}, {x + 12, y + 6}, {x + 6, y + 12}});
+            else
+                painter.drawRoundedRect(QRectF(x, y, width, 12), 3, 3);
+            if (compact)
+                continue;
             painter.setPen(QColor("#243A34"));
-            painter.drawText(QRectF(78 + i * 24, y, 145 - i * 24, 14), Qt::AlignVCenter,
-                             painter.fontMetrics().elidedText(p.tasks.at(i).title, Qt::ElideRight,
-                                                              145 - i * 24));
+            painter.drawText(QRectF(144, y, 92, 14), Qt::AlignVCenter,
+                             painter.fontMetrics().elidedText(task.title, Qt::ElideRight, 92));
         }
-        return QIcon(pixmap);
+        return pixmap;
+    }
+    if (compact && points.size() == 1)
+    {
+        // 单主题工程用纸页符号，保留留白，避免把一个节点拉伸到整张封面。
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor("#D4E6DD"));
+        painter.drawRoundedRect(QRectF(96, 23, 56, 73), 8, 8);
+        painter.setPen(QPen(QColor("#5D917C"), 2.5));
+        painter.setBrush(Qt::white);
+        painter.drawRoundedRect(QRectF(89, 16, 56, 73), 8, 8);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor("#247A62"));
+        painter.drawRoundedRect(QRectF(99, 29, 30, 9), 4, 4);
+        painter.setPen(QPen(QColor("#9FBFAF"), 3, Qt::SolidLine, Qt::RoundCap));
+        painter.drawLine(QPointF(100, 51), QPointF(133, 51));
+        painter.drawLine(QPointF(100, 63), QPointF(121, 63));
+        return pixmap;
     }
     QRectF bounds;
     for (const auto &point : points)
         bounds = bounds.united(QRectF(point - QPointF(45, 17), QSizeF(90, 34)));
     for (const auto &line : schematic)
         bounds = bounds.united(QRectF(line.p1(), line.p2()).normalized());
-    const auto scale = qMin(220.0 / qMax(1.0, bounds.width()), 92.0 / qMax(1.0, bounds.height()));
+    auto scale = qMin(220.0 / qMax(1.0, bounds.width()), 92.0 / qMax(1.0, bounds.height()));
+    if (compact)
+        scale = qMin(scale, 0.85);
     painter.translate(120, 56);
     painter.scale(scale, scale);
     painter.translate(-bounds.center());
-    painter.setPen(QPen(QColor("#91B7A8"), qMax(2.0, 1.0 / scale)));
+    painter.setPen(
+        QPen(QColor(compact ? "#679481" : "#91B7A8"), qMax(2.0, (compact ? 2.4 : 1.0) / scale)));
     for (const auto &e : edges)
         painter.drawLine(points[e.first], points[e.second]);
     for (const auto &line : schematic)
@@ -148,10 +199,17 @@ QIcon TemplateGallery::preview(const Project &p)
     for (auto it = points.cbegin(); it != points.cend(); ++it)
     {
         painter.setBrush(QColor(it.key() == root ? "#247A62" : "#DDF2E7"));
-        painter.setPen(QPen(QColor("#247A62"), 1.0 / scale));
+        painter.setPen(QPen(QColor("#247A62"), (compact ? 2.0 : 1.0) / scale));
         const QRectF card(it.value() - QPointF(40, 14), QSizeF(80, 28));
-        painter.drawRoundedRect(card, 6, 6);
-        if (scale >= 0.26)
+        const auto *flow = std::get_if<FlowSheet>(&sheet);
+        if (compact && flow && flow->nodes[it.key()].role == "decision")
+            painter.drawPolygon(QPolygonF{{card.center().x(), card.top()},
+                                          {card.right(), card.center().y()},
+                                          {card.center().x(), card.bottom()},
+                                          {card.left(), card.center().y()}});
+        else
+            painter.drawRoundedRect(card, 6, 6);
+        if (!compact && scale >= 0.26)
         {
             QFont font = painter.font();
             font.setPixelSize(19);
@@ -162,7 +220,24 @@ QIcon TemplateGallery::preview(const Project &p)
                 painter.fontMetrics().elidedText(titles.value(it.key()), Qt::ElideRight, 72));
         }
     }
-    return QIcon(pixmap);
+    return pixmap;
+}
+} // namespace
+
+QIcon TemplateGallery::preview(const QString &id)
+{
+    const auto result = TemplateLibrary::create(id);
+    const auto *project = std::get_if<Project>(&result);
+    return project ? QIcon(renderPreview(*project, false)) : QIcon{};
+}
+
+QIcon TemplateGallery::recentPreview(const Project &project)
+{
+    const auto pixmap = renderPreview(project, true);
+    QIcon cover(pixmap);
+    if (!pixmap.isNull())
+        cover.addPixmap(pixmap, QIcon::Selected);
+    return cover;
 }
 TemplateGallery::TemplateGallery(bool allowStructure, QWidget *parent) : QDialog(parent)
 {

@@ -95,7 +95,7 @@ void MainWindow::refreshHomePage()
                 return QIcon{};
             const auto loaded = FileService::load(canonical);
             const auto *project = std::get_if<Project>(&loaded);
-            return project ? TemplateGallery::preview(*project) : QIcon{};
+            return project ? TemplateGallery::recentPreview(*project) : QIcon{};
         });
     m_homePage->setCurrentTitle(m_filePath.isEmpty() ? m_doc->project().title
                                                      : QFileInfo(m_filePath).completeBaseName());
