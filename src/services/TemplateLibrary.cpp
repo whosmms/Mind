@@ -1,5 +1,6 @@
 #include "services/TemplateLibrary.h"
 #include "domain/ProjectFactory.h"
+#include "services/LayoutTemplates.h"
 #include "services/ScenarioTemplates.h"
 #include <QUuid>
 #include <algorithm>
@@ -45,6 +46,8 @@ QVector<Entry> entries()
         catalog.append(flow.entry);
     for (const auto &plan : scenarios::plans)
         catalog.append(plan.entry);
+    for (const auto &tree : layouts::trees)
+        catalog.append(tree.entry);
     return catalog;
 }
 std::variant<Project, AppError> create(const QString &id)
@@ -55,6 +58,36 @@ std::variant<Project, AppError> create(const QString &id)
             entry = e;
     if (entry.id.isEmpty())
         return AppError{"INVALID_ARGUMENT", QStringLiteral("未知模板")};
+    for (const auto &outline : layouts::trees)
+    {
+        if (outline.entry.id != id)
+            continue;
+        auto p = ProjectFactory::createMindmap(entry.title);
+        auto &tree = std::get<TreeSheet>(p.sheets.first());
+        tree.kind = entry.kind;
+        if (tree.kind == "fishbone")
+            tree.layout = "fishbone";
+        tree.name = entry.title;
+        tree.nodes[tree.rootId].title = outline.root;
+        QVector<ID> ids{tree.rootId};
+        QHash<ID, int> nextOrder;
+        for (const auto &topic : outline.topics)
+        {
+            TreeNode node;
+            node.id = uuid();
+            node.title = topic.title;
+            const ID parent = ids.at(topic.parent);
+            node.parentId = parent;
+            node.order = nextOrder[parent]++;
+            node.contentRevision = 1;
+            node.manualPosition = topic.position;
+            if (topic.position && topic.parent == 0)
+                node.side = topic.position->x() < 0 ? "left" : "right";
+            tree.nodes.insert(node.id, node);
+            ids.append(node.id);
+        }
+        return p;
+    }
     for (const auto &scene : scenarios::trees)
     {
         if (scene.entry.id != id)

@@ -19,9 +19,25 @@ namespace lingya
 {
 namespace
 {
-QPixmap renderPreview(const Project &p, bool compact)
+enum class Preview
 {
-    QPixmap pixmap(240, 112);
+    Scenario,
+    Structure,
+    Recent
+};
+
+bool isStructure(const QString &id)
+{
+    return id.startsWith(QStringLiteral("layout-"));
+}
+
+QPixmap renderPreview(const Project &p, Preview mode)
+{
+    const bool compact = mode != Preview::Scenario;
+    const bool structure = mode == Preview::Structure;
+    const int density = structure ? 2 : 1;
+    QPixmap pixmap(240 * density, 112 * density);
+    pixmap.setDevicePixelRatio(density);
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
     painter.setRenderHint(QPainter::Antialiasing);
@@ -64,7 +80,7 @@ QPixmap renderPreview(const Project &p, bool compact)
                 sizes.append({n.id, 90, 34});
             const auto layout = TreeLayout::layout(*tree, sizes);
             if (const auto *positions = std::get_if<QVector<TreeLayout::NodePosition>>(&layout))
-                for (const auto &n : *positions)
+                for (const auto &n : TreeLayout::withManualPositions(*tree, *positions))
                     points[n.id] = {n.x, n.y};
         }
         if (tree->kind == "fishbone")
@@ -110,6 +126,9 @@ QPixmap renderPreview(const Project &p, bool compact)
             titles.insert(n.id, n.title.simplified());
         }
         for (const auto &e : flow->edges)
+        {
+            if (!points.contains(e.sourceId) || !points.contains(e.targetId))
+                continue;
             if (e.sourcePort == "right" && e.targetPort == "right")
             {
                 const auto from = points[e.sourceId], to = points[e.targetId];
@@ -120,6 +139,7 @@ QPixmap renderPreview(const Project &p, bool compact)
             }
             else
                 edges.append({e.sourceId, e.targetId});
+        }
     }
     else
     {
@@ -137,16 +157,17 @@ QPixmap renderPreview(const Project &p, bool compact)
                 first = *task.startDate;
             if (!last.isValid() || *task.endDate > last)
                 last = *task.endDate;
-            if (visible.size() == 5)
+            if (!structure && visible.size() == 5)
                 break;
         }
         const qreal unit = (compact ? 196.0 : 116.0) / qMax<qint64>(1, first.daysTo(last) + 1);
+        const qreal rowHeight = structure ? 90.0 / qMax<qsizetype>(1, visible.size()) : 19.0;
         for (int i = 0; i < visible.size(); ++i)
         {
-            painter.setBrush(QColor(i % 2 ? "#DDF2E7" : "#247A62"));
+            painter.setBrush(QColor(i % 2 ? (structure ? "#6DA992" : "#DDF2E7") : "#247A62"));
             painter.setPen(Qt::NoPen);
             const auto &task = *visible.at(i);
-            const qreal y = 10 + i * 19;
+            const qreal y = 10 + i * rowHeight;
             const qreal x = 16 + first.daysTo(*task.startDate) * unit;
             const qreal width = qMax(5.0, (task.startDate->daysTo(*task.endDate) + 1) * unit);
             if (task.milestone)
@@ -162,7 +183,7 @@ QPixmap renderPreview(const Project &p, bool compact)
         }
         return pixmap;
     }
-    if (compact && points.size() == 1)
+    if (mode == Preview::Recent && points.size() == 1)
     {
         // 单主题工程用纸页符号，保留留白，避免把一个节点拉伸到整张封面。
         painter.setPen(Qt::NoPen);
@@ -192,17 +213,31 @@ QPixmap renderPreview(const Project &p, bool compact)
     painter.translate(-bounds.center());
     painter.setPen(
         QPen(QColor(compact ? "#679481" : "#91B7A8"), qMax(2.0, (compact ? 2.4 : 1.0) / scale)));
+    const auto *flow = std::get_if<FlowSheet>(&sheet);
     for (const auto &e : edges)
-        painter.drawLine(points[e.first], points[e.second]);
+    {
+        const QLineF line(points[e.first], points[e.second]);
+        painter.drawLine(line);
+        if (structure && flow && line.length() * scale > 20)
+        {
+            const QPointF direction = (line.p2() - line.p1()) / line.length();
+            const QPointF normal(-direction.y(), direction.x());
+            const QPointF tip = line.pointAt(0.58);
+            const QPointF back = tip - direction * (4 / scale);
+            painter.drawLine(tip, back + normal * (2.5 / scale));
+            painter.drawLine(tip, back - normal * (2.5 / scale));
+        }
+    }
     for (const auto &line : schematic)
         painter.drawLine(line);
     for (auto it = points.cbegin(); it != points.cend(); ++it)
     {
-        painter.setBrush(QColor(it.key() == root ? "#247A62" : "#DDF2E7"));
+        const QString role = flow ? flow->nodes.constFind(it.key())->role : QString();
+        const bool accent = it.key() == root || (structure && (role == "start" || role == "end"));
+        painter.setBrush(QColor(accent ? "#247A62" : "#DDF2E7"));
         painter.setPen(QPen(QColor("#247A62"), (compact ? 2.0 : 1.0) / scale));
         const QRectF card(it.value() - QPointF(40, 14), QSizeF(80, 28));
-        const auto *flow = std::get_if<FlowSheet>(&sheet);
-        if (compact && flow && flow->nodes[it.key()].role == "decision")
+        if (compact && role == "decision")
             painter.drawPolygon(QPolygonF{{card.center().x(), card.top()},
                                           {card.right(), card.center().y()},
                                           {card.center().x(), card.bottom()},
@@ -228,12 +263,14 @@ QIcon TemplateGallery::preview(const QString &id)
 {
     const auto result = TemplateLibrary::create(id);
     const auto *project = std::get_if<Project>(&result);
-    return project ? QIcon(renderPreview(*project, false)) : QIcon{};
+    return project ? QIcon(renderPreview(*project,
+                                         isStructure(id) ? Preview::Structure : Preview::Scenario))
+                   : QIcon{};
 }
 
 QIcon TemplateGallery::recentPreview(const Project &project)
 {
-    const auto pixmap = renderPreview(project, true);
+    const auto pixmap = renderPreview(project, Preview::Recent);
     QIcon cover(pixmap);
     if (!pixmap.isNull())
         cover.addPixmap(pixmap, QIcon::Selected);
@@ -301,7 +338,9 @@ TemplateGallery::TemplateGallery(bool allowStructure, QWidget *parent) : QDialog
     empty->setWordWrap(true);
     layout->addWidget(empty, 1);
     empty->hide();
-    const auto entries = TemplateLibrary::entries();
+    auto entries = TemplateLibrary::entries();
+    std::stable_partition(entries.begin(), entries.end(),
+                          [](const auto &entry) { return isStructure(entry.id); });
     for (int type = 0; type < kinds.size(); ++type)
     {
         auto *scroll = new QScrollArea(tabs);
@@ -309,7 +348,23 @@ TemplateGallery::TemplateGallery(bool allowStructure, QWidget *parent) : QDialog
         auto *page = new QWidget;
         auto *grid = new QGridLayout(page);
         grid->setAlignment(Qt::AlignTop);
-        int at = 0;
+        const auto structureCount =
+            std::count_if(entries.cbegin(), entries.cend(), [&](const auto &info)
+                          { return info.kind == kinds[type] && isStructure(info.id); });
+        const int secondaryHeading = 1 + (structureCount + 2) / 3;
+        for (int col = 0; col < 6; ++col)
+            grid->setColumnStretch(col, 1);
+        const auto addHeading = [&](int row, const QString &text)
+        {
+            auto *heading = new QLabel(text, page);
+            QFont font = heading->font();
+            font.setBold(true);
+            heading->setFont(font);
+            grid->addWidget(heading, row, 0, 1, 6);
+        };
+        addHeading(0, QStringLiteral("排版结构"));
+        addHeading(secondaryHeading, QStringLiteral("更多模板"));
+        int structureAt = 0, scenarioAt = 0;
         for (const auto &info : entries)
             if (info.kind == kinds[type])
             {
@@ -325,13 +380,26 @@ TemplateGallery::TemplateGallery(bool allowStructure, QWidget *parent) : QDialog
                                                       names[type] + "\n" + info.description,
                                                   matches);
                 match->setData(Qt::UserRole, info.id);
-                button->setIconSize(QSize(180, 84));
+                const bool structure = isStructure(info.id);
+                button->setIconSize(structure ? QSize(144, 68) : QSize(180, 84));
                 button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-                button->setMinimumHeight(124);
-                button->setMinimumWidth(200);
+                button->ensurePolished();
+                button->setMinimumHeight(
+                    qMax(button->sizeHint().height(),
+                         button->iconSize().height() + button->fontMetrics().height() + 32));
+                button->setMinimumWidth(structure ? 120 : 200);
                 button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-                grid->addWidget(button, at / 2, at % 2);
-                ++at;
+                if (structure)
+                {
+                    grid->addWidget(button, 1 + structureAt / 3, (structureAt % 3) * 2, 1, 2);
+                    ++structureAt;
+                }
+                else
+                {
+                    grid->addWidget(button, secondaryHeading + 1 + scenarioAt / 2,
+                                    (scenarioAt % 2) * 3, 1, 3);
+                    ++scenarioAt;
+                }
                 connect(button, &QToolButton::clicked, this,
                         [this, id = info.id]
                         {

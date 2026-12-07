@@ -56,7 +56,8 @@ void TstUi::recentThumbnailsAndScenarioTemplates()
     if (!capture.isEmpty())
         QVERIFY(list->grab().save(QDir(capture).filePath("最近工程.png")));
     auto *gallery = window.findChild<QPushButton *>("homeTemplateLibrary");
-    QVERIFY(gallery && gallery->text().contains("40"));
+    QVERIFY(gallery &&
+            gallery->text().contains(QString::number(TemplateLibrary::entries().size())));
     QTimer::singleShot(0, &window,
                        [&]
                        {
@@ -85,6 +86,58 @@ void TstUi::recentThumbnailsAndScenarioTemplates()
     QCOMPARE(created.tasks.size(), 6);
     QCOMPARE(created.tasks.at(4).predecessorIds.size(), 2);
     QVERIFY(created.tasks.last().milestone);
+}
+
+void TstUi::layoutCardsShowEditableStructures()
+{
+    TemplateGallery gallery(false);
+    auto *tabs = gallery.findChild<QTabWidget *>("templateKinds");
+    QVERIFY(tabs);
+    const QVector<QStringList> kinds{
+        {"layout-map-radial", "layout-map-matrix", "layout-map-steps"},
+        {"layout-fish-chain", "layout-fish-pair", "layout-fish-eight"},
+        {"layout-flow-serpentine", "layout-flow-parallel", "layout-flow-loop"},
+        {"layout-gantt-parallel", "layout-gantt-stagger", "layout-gantt-gates"}};
+    const auto capture = qEnvironmentVariable("LINGYA_LAYOUT_CAPTURE_DIR");
+    for (int group = 0; group < kinds.size(); ++group)
+    {
+        tabs->setCurrentIndex(group);
+        QVector<QImage> images;
+        for (const auto &id : kinds[group])
+        {
+            gallery.show();
+            auto *card = tabs->currentWidget()->findChild<QToolButton *>("template_" + id);
+            QVERIFY(card);
+            QTRY_VERIFY(card->isVisibleTo(&gallery));
+            const auto image = card->icon().pixmap(card->iconSize()).toImage();
+            QVERIFY(!image.isNull());
+            QVERIFY(!images.contains(image));
+            images.append(image);
+            if (!capture.isEmpty() && id == kinds[group].first())
+                QVERIFY(gallery.grab().save(QDir(capture).filePath(tabs->tabText(group) + ".png")));
+            QTest::mouseClick(card, Qt::LeftButton);
+            QCOMPARE(gallery.result(), int(QDialog::Accepted));
+            QCOMPARE(gallery.templateId, id);
+        }
+    }
+    MainWindow window;
+    loadEditorFixture(window, canvasProject(2, 1));
+    auto *doc = window.findChild<ProjectDocument *>();
+    auto *history = window.findChild<CommandService *>();
+    const auto before = ProjectJson::toJson(doc->project());
+    runEditor(window, "showTemplateGallery", "templateGallery",
+              [](QDialog *dialog)
+              {
+                  auto *button = dialog->findChild<QToolButton *>("template_layout-map-radial");
+                  QVERIFY(button);
+                  button->click();
+              });
+    const auto &tree = std::get<TreeSheet>(doc->project().sheets.last());
+    QCOMPARE(tree.name, QStringLiteral("放射星图"));
+    QCOMPARE(tree.nodes.size(), 9);
+    QCOMPARE(tree.id, doc->project().activeSheetId);
+    history->undo();
+    QCOMPARE(ProjectJson::toJson(doc->project()), before);
 }
 
 void TstUi::homeRecentSearchAndDuplicateNames()

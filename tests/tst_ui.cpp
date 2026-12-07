@@ -228,6 +228,7 @@ private slots:
     void homeRecentsAndCancelProtectContent();
     void homeRecentSearchAndDuplicateNames();
     void recentThumbnailsAndScenarioTemplates();
+    void layoutCardsShowEditableStructures();
     void homeRecentSearchKeepsUnsavedProject();
     void commandSearchFiltersAndExecutes();
     void commandSearchHonorsContextAndDismissal();
