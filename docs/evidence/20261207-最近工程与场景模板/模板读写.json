@@ -1,0 +1,206 @@
+{
+    "savedAndReopened": 40,
+    "sourceCommit": "b9f3651c369bd088eda1eac2efe8d81ba6b37024",
+    "templates": [
+        {
+            "id": "map-bilateral",
+            "kind": "mindmap",
+            "title": "双向导图"
+        },
+        {
+            "id": "map-right",
+            "kind": "mindmap",
+            "title": "向右逻辑图"
+        },
+        {
+            "id": "map-left",
+            "kind": "mindmap",
+            "title": "向左逻辑图"
+        },
+        {
+            "id": "map-down",
+            "kind": "mindmap",
+            "title": "向下组织结构"
+        },
+        {
+            "id": "map-up",
+            "kind": "mindmap",
+            "title": "向上树形图"
+        },
+        {
+            "id": "map-study",
+            "kind": "mindmap",
+            "title": "课程知识树"
+        },
+        {
+            "id": "map-brainstorm",
+            "kind": "mindmap",
+            "title": "头脑风暴"
+        },
+        {
+            "id": "map-goal",
+            "kind": "mindmap",
+            "title": "目标拆解"
+        },
+        {
+            "id": "fish-quality",
+            "kind": "fishbone",
+            "title": "质量根因分析"
+        },
+        {
+            "id": "fish-study",
+            "kind": "fishbone",
+            "title": "学习问题分析"
+        },
+        {
+            "id": "fish-retro",
+            "kind": "fishbone",
+            "title": "项目复盘鱼骨"
+        },
+        {
+            "id": "fish-project",
+            "kind": "fishbone",
+            "title": "交付延期分析"
+        },
+        {
+            "id": "flow-sequence",
+            "kind": "flowchart",
+            "title": "顺序流程"
+        },
+        {
+            "id": "flow-decision",
+            "kind": "flowchart",
+            "title": "条件分支"
+        },
+        {
+            "id": "flow-cycle",
+            "kind": "flowchart",
+            "title": "循环与重试"
+        },
+        {
+            "id": "flow-approval",
+            "kind": "flowchart",
+            "title": "审批流程"
+        },
+        {
+            "id": "flow-timeline",
+            "kind": "flowchart",
+            "title": "横向时间轴"
+        },
+        {
+            "id": "flow-timeline-v",
+            "kind": "flowchart",
+            "title": "纵向时间轴"
+        },
+        {
+            "id": "flow-org",
+            "kind": "flowchart",
+            "title": "层级组织流程"
+        },
+        {
+            "id": "flow-swimlane",
+            "kind": "flowchart",
+            "title": "跨角色协作"
+        },
+        {
+            "id": "gantt-project",
+            "kind": "gantt",
+            "title": "项目实施计划"
+        },
+        {
+            "id": "gantt-thesis",
+            "kind": "gantt",
+            "title": "论文写作计划"
+        },
+        {
+            "id": "gantt-study",
+            "kind": "gantt",
+            "title": "课程复习计划"
+        },
+        {
+            "id": "gantt-release",
+            "kind": "gantt",
+            "title": "版本发布计划"
+        },
+        {
+            "id": "map-reading",
+            "kind": "mindmap",
+            "title": "阅读札记"
+        },
+        {
+            "id": "map-decision",
+            "kind": "mindmap",
+            "title": "方案比较"
+        },
+        {
+            "id": "map-talk",
+            "kind": "mindmap",
+            "title": "答辩提纲"
+        },
+        {
+            "id": "map-trip",
+            "kind": "mindmap",
+            "title": "旅行规划"
+        },
+        {
+            "id": "fish-experiment",
+            "kind": "fishbone",
+            "title": "实验误差排查"
+        },
+        {
+            "id": "fish-service",
+            "kind": "fishbone",
+            "title": "用户流失分析"
+        },
+        {
+            "id": "fish-event",
+            "kind": "fishbone",
+            "title": "活动到场率分析"
+        },
+        {
+            "id": "fish-delay",
+            "kind": "fishbone",
+            "title": "页面响应慢排查"
+        },
+        {
+            "id": "flow-ticket",
+            "kind": "flowchart",
+            "title": "工单分流"
+        },
+        {
+            "id": "flow-checkin",
+            "kind": "flowchart",
+            "title": "活动签到"
+        },
+        {
+            "id": "flow-research",
+            "kind": "flowchart",
+            "title": "文献筛选"
+        },
+        {
+            "id": "flow-interview",
+            "kind": "flowchart",
+            "title": "访谈准备与归档"
+        },
+        {
+            "id": "gantt-event",
+            "kind": "gantt",
+            "title": "社团活动筹备"
+        },
+        {
+            "id": "gantt-field",
+            "kind": "gantt",
+            "title": "实地调研计划"
+        },
+        {
+            "id": "gantt-exhibit",
+            "kind": "gantt",
+            "title": "展览布展计划"
+        },
+        {
+            "id": "gantt-prototype",
+            "kind": "gantt",
+            "title": "原型验证冲刺"
+        }
+    ]
+}
