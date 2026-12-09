@@ -1,0 +1,21 @@
+{
+  "sourceCommit": "51176c1ed61b13fb99b7295b5369e6e724aaf3d3",
+  "configuration": "release",
+  "scaleFactor": "1",
+  "platform": "windows",
+  "passed": 5,
+  "failed": 0,
+  "skipped": 0,
+  "cases": [
+    "initTestCase",
+    "topCommandBarStaysInSingleRow (compact)",
+    "topCommandBarStaysInSingleRow (wide)",
+    "topCommandBarStaysInSingleRow (dark)",
+    "cleanupTestCase"
+  ],
+  "images": [
+    "顶栏-1024.png",
+    "顶栏-1536.png",
+    "顶栏-640.png"
+  ]
+}

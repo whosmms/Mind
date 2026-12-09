@@ -1,0 +1,27 @@
+{
+  "sourceCommit": "51176c1ed61b13fb99b7295b5369e6e724aaf3d3",
+  "configuration": "release",
+  "scaleFactor": "1.5",
+  "platform": "offscreen",
+  "passed": 10,
+  "failed": 0,
+  "skipped": 0,
+  "cases": [
+    "initTestCase",
+    "commandSearchPreservesExistingShortcut",
+    "commandSearchFiltersAndExecutes",
+    "commandSearchHonorsContextAndDismissal",
+    "topCommandBarStaysInSingleRow (compact)",
+    "topCommandBarStaysInSingleRow (wide)",
+    "topCommandBarStaysInSingleRow (dark)",
+    "topRightAccountShowsPreview (wide)",
+    "topRightAccountShowsPreview (narrow-with-local-account)",
+    "cleanupTestCase"
+  ],
+  "images": [
+    "按快捷键筛选.png",
+    "顶栏-1024.png",
+    "顶栏-1536.png",
+    "顶栏-640.png"
+  ]
+}
