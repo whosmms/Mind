@@ -21,16 +21,11 @@ void TstUi::commandSearchPreservesExistingShortcut()
     QVERIFY(content && commands && preferences);
     QCOMPARE(content->shortcut(), shortcut);
     QVERIFY(commands->shortcut().isEmpty());
-    QTimer::singleShot(0, &window,
-                       [&]
-                       {
-                           auto *dialog = window.findChild<QDialog *>("commandSearchDialog");
-                           QVERIFY(dialog);
-                           const auto done = qScopeGuard([dialog] { dialog->reject(); });
-                           QVERIFY(!dialog->findChild<QLabel *>("commandSearchShortcut"));
-                       });
-    QTest::mouseClick(window.menuBar(), Qt::LeftButton, Qt::NoModifier,
-                      window.menuBar()->actionGeometry(commands).center());
+    auto *query = window.findChild<QLineEdit *>("commandSearchInput");
+    QVERIFY(query && query->isVisible());
+    QVERIFY(!query->toolTip().contains(shortcut.toString(QKeySequence::NativeText)));
+    QTest::mouseClick(query, Qt::LeftButton);
+    QCOMPARE(window.focusWidget(), query);
     for (bool releaseBinding : {false, true})
     {
         QTimer::singleShot(
@@ -65,7 +60,9 @@ void TstUi::commandSearchPreservesExistingShortcut()
     again.show();
     auto *noKey = again.findChild<QAction *>("showCommandSearch");
     QVERIFY(noKey && noKey->isEnabled() && noKey->shortcut().isEmpty());
-    QVERIFY(again.menuBar()->actionGeometry(noKey).isValid());
+    auto *againQuery = again.findChild<QLineEdit *>("commandSearchInput");
+    QVERIFY(againQuery && againQuery->isVisible());
+    QVERIFY(!againQuery->toolTip().contains(shortcut.toString(QKeySequence::NativeText)));
 }
 
 void TstUi::commandSearchFiltersAndExecutes()
@@ -79,53 +76,47 @@ void TstUi::commandSearchFiltersAndExecutes()
     auto *open = window.findChild<QAction *>("showCommandSearch");
     auto *fit = window.findChild<QAction *>("fitTopic");
     auto *doc = window.findChild<ProjectDocument *>();
-    QVERIFY(open && fit && doc);
+    auto *query = window.findChild<QLineEdit *>("commandSearchInput");
+    auto *list = window.findChild<QListWidget *>("commandSearchResults");
+    QVERIFY(open && fit && doc && query && list);
     QCOMPARE(open->shortcut(), QKeySequence(QStringLiteral("Ctrl+Shift+P")));
-    QVERIFY(window.menuBar()->actionGeometry(open).intersects(window.menuBar()->rect()));
+    QVERIFY(query->toolTip().contains(open->shortcut().toString(QKeySequence::NativeText)));
     fit->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+8")));
     QSignalSpy executed(fit, &QAction::triggered);
     const auto revision = doc->sessionRevision();
-    bool visited = false;
-    QTimer::singleShot(
-        0, &window,
-        [&]
-        {
-            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
-            QVERIFY(dialog);
-            const auto cleanup = qScopeGuard(
-                [dialog]
-                {
-                    if (dialog->isVisible())
-                        dialog->reject();
-                });
-            visited = true;
-            auto *query = dialog->findChild<QLineEdit *>("commandSearchInput");
-            auto *list = dialog->findChild<QTreeWidget *>("commandSearchResults");
-            QVERIFY(query && list && list->topLevelItemCount() > 2);
-            auto *hint = dialog->findChild<QLabel *>("commandSearchShortcut");
-            QVERIFY(hint && hint->isVisible());
-            QCOMPARE(hint->text(), open->shortcut().toString(QKeySequence::NativeText));
-            query->setText(QStringLiteral("视图 画布"));
-            QCOMPARE(list->currentItem(), list->topLevelItem(0));
-            QTest::keyClick(query, Qt::Key_Down);
-            QCOMPARE(list->currentItem(), list->topLevelItem(1));
-            QTest::keyClick(query, Qt::Key_Up);
-            QCOMPARE(list->currentItem(), list->topLevelItem(0));
-            const QString dir = qEnvironmentVariable("LINGYA_H065_CAPTURE_DIR");
-            if (!dir.isEmpty())
-                QVERIFY(QDir().mkpath(dir) &&
-                        dialog->grab().save(QDir(dir).filePath("02-command-search.png")));
-            query->setText(QStringLiteral("导出"));
-            QCOMPARE(list->findItems(QStringLiteral("导出工作表"), Qt::MatchContains).size(), 1);
-            query->setText(QStringLiteral("ctrl+alt+8"));
-            QCOMPARE(list->topLevelItemCount(), 1);
-            QVERIFY(list->currentItem()->text(0).contains(QStringLiteral("适应")));
-            QVERIFY(list->currentItem()->text(2).contains(QStringLiteral("Ctrl+Alt+8")));
-            QTest::keyClick(query, Qt::Key_Return);
-        });
+    auto *view = window.findChild<QGraphicsView *>("topicPreview");
+    view->setFocus();
     QTest::keyClick(&window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
-    QTRY_VERIFY(visited);
+    QTRY_VERIFY(query->hasFocus());
+    QVERIFY(!QApplication::activeModalWidget());
+    QCOMPARE(list->currentRow(), 0);
+    query->setText(QStringLiteral("视图 画布"));
+    QVERIFY(list->count() > 2);
+    QCOMPARE(list->currentRow(), 0);
+    QTest::keyClick(query, Qt::Key_Down);
+    QCOMPARE(list->currentRow(), 1);
+    QTest::keyClick(query, Qt::Key_Up);
+    QCOMPARE(list->currentRow(), 0);
+    query->setText(QStringLiteral("导出"));
+    QCOMPARE(list->findItems(QStringLiteral("导出工作表"), Qt::MatchContains).size(), 1);
+    query->setText(QStringLiteral("ctrl+alt+8"));
+    QCOMPARE(list->count(), 1);
+    QVERIFY(list->currentItem()->text().contains(QStringLiteral("适应")));
+    QVERIFY(list->currentItem()->toolTip().contains(QStringLiteral("Ctrl+Alt+8")));
+    const auto capture = qEnvironmentVariable("LINGYA_TOP_COMMAND_CAPTURE_DIR");
+    if (!capture.isEmpty())
+        QVERIFY(window.menuBar()->grab().save(
+            QDir(capture).filePath(QStringLiteral("按快捷键筛选.png"))));
+    QInputMethodEvent preedit(QStringLiteral("shi"), {});
+    QApplication::sendEvent(query, &preedit);
+    QTest::keyClick(query, Qt::Key_Return);
+    QCOMPARE(executed.count(), 0);
+    QInputMethodEvent endPreedit;
+    QApplication::sendEvent(query, &endPreedit);
+    QTest::keyClick(query, Qt::Key_Return);
     QCOMPARE(executed.count(), 1);
+    QVERIFY(query->text().isEmpty());
+    QTRY_VERIFY(view->hasFocus());
     QCOMPARE(doc->sessionRevision(), revision);
 }
 
@@ -136,7 +127,10 @@ void TstUi::commandSearchHonorsContextAndDismissal()
     window.show();
     auto *open = window.findChild<QAction *>("showCommandSearch");
     auto *flow = window.findChild<QAction *>("addFlowNode");
-    QVERIFY(open && flow);
+    auto *query = window.findChild<QLineEdit *>("commandSearchInput");
+    auto *list = window.findChild<QListWidget *>("commandSearchResults");
+    auto *empty = window.findChild<QLabel *>("commandSearchEmpty");
+    QVERIFY(open && flow && query && list && empty);
     QSignalSpy executed(flow, &QAction::triggered);
     for (int context = 0; context < 3; ++context)
     {
@@ -146,46 +140,88 @@ void TstUi::commandSearchHonorsContextAndDismissal()
         if (context == 2)
             window.showHomePage();
         QVERIFY(open->isEnabled());
-        bool visited = false;
-        QTimer::singleShot(
-            0, &window,
-            [&]
-            {
-                auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
-                QVERIFY(dialog);
-                const auto cleanup = qScopeGuard(
-                    [dialog]
-                    {
-                        if (dialog->isVisible())
-                            dialog->reject();
-                    });
-                visited = true;
-                auto *query = dialog->findChild<QLineEdit *>("commandSearchInput");
-                auto *list = dialog->findChild<QTreeWidget *>("commandSearchResults");
-                auto *empty = dialog->findChild<QLabel *>("commandSearchEmpty");
-                QVERIFY(query && list && empty);
-                query->setText(QStringLiteral("新增流程节点"));
-                QCOMPARE(list->topLevelItemCount(), context == 1 ? 1 : 0);
-                if (context == 1)
-                {
-                    // 结果出现后动作失效，点击旧行也不得执行原命令。
-                    flow->setEnabled(false);
-                    const auto point = list->visualItemRect(list->currentItem()).center();
-                    QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, point);
-                    QVERIFY(dialog->isVisible());
-                }
-                QVERIFY(empty->isVisible());
-                if (context == 2)
-                {
-                    query->setText(QStringLiteral("导入导图"));
-                    QCOMPARE(list->topLevelItemCount(), 1);
-                    QCOMPARE(list->currentItem()->text(1), QStringLiteral("文件"));
-                }
-                QTest::keyClick(query, Qt::Key_Escape);
-            });
-        const auto target = window.menuBar()->actionGeometry(open).center();
-        QTest::mouseClick(window.menuBar(), Qt::LeftButton, Qt::NoModifier, target);
-        QTRY_VERIFY(visited);
+        open->trigger();
+        query->setText(QStringLiteral("新增流程节点"));
+        QCOMPARE(list->count(), context == 1 ? 1 : 0);
+        if (context == 1)
+        {
+            const auto point = list->visualItemRect(list->currentItem()).center();
+            flow->setEnabled(false);
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, point);
+        }
+        QTRY_VERIFY(empty->isVisible());
+        QVERIFY(!window.findChild<QToolButton *>("nextCommands")->isVisible());
+        if (context == 2)
+        {
+            query->setText(QStringLiteral("导入导图"));
+            QCOMPARE(list->count(), 1);
+            QVERIFY(list->currentItem()->toolTip().contains(QStringLiteral("文件")));
+        }
+        QTest::keyClick(query, Qt::Key_Escape);
+        QVERIFY(query->text().isEmpty());
+        QVERIFY(list->isVisible());
     }
     QCOMPARE(executed.count(), 0);
+}
+
+void TstUi::topCommandBarStaysInSingleRow_data()
+{
+    QTest::addColumn<int>("width");
+    QTest::addColumn<QString>("theme");
+    QTest::newRow("compact") << 640 << QStringLiteral("mint");
+    QTest::newRow("wide") << 1536 << QStringLiteral("mint");
+    QTest::newRow("dark") << 1024 << QStringLiteral("dark");
+}
+void TstUi::topCommandBarStaysInSingleRow()
+{
+    QFETCH(int, width);
+    QFETCH(QString, theme);
+    MainWindow window;
+    loadEditorFixture(window, canvasProject(2, 1));
+    window.setStyleSheet(AppearanceService::styleSheet(theme));
+    window.resize(width, 760);
+    window.show();
+    auto *menu = window.menuBar();
+    auto *strip = window.findChild<QWidget *>("topCommandBar");
+    auto *account = menu->cornerWidget(Qt::TopRightCorner);
+    auto *list = window.findChild<QListWidget *>("commandSearchResults");
+    auto *next = window.findChild<QToolButton *>("nextCommands");
+    auto *back = window.findChild<QToolButton *>("previousCommands");
+    auto *home = window.findChild<QAction *>("showHomePage");
+    QVERIFY(strip && account && list && next && back && home);
+    QSignalSpy executed(home, &QAction::triggered);
+    QTRY_VERIFY(list->count() > 8 && next->isVisible() && next->isEnabled());
+    const auto fileRect = menu->actionGeometry(menu->actions().first());
+    QVERIFY(fileRect.right() < strip->geometry().left());
+    QVERIFY(strip->geometry().right() < account->geometry().left());
+    QVERIFY(menu->rect().contains(strip->geometry()));
+    const auto first = list->visualItemRect(list->item(0));
+    QCOMPARE(list->item(0)->text(), QStringLiteral("返回首页"));
+    QCOMPARE(list->item(1)->text(), QStringLiteral("新建"));
+    QVERIFY(list->item(1)->toolTip().contains(QStringLiteral("Ctrl+N")));
+    for (int i = 1; i < list->count(); ++i)
+    {
+        const auto rect = list->visualItemRect(list->item(i));
+        QCOMPARE(rect.center().y(), first.center().y());
+        QVERIFY(rect.left() >= list->visualItemRect(list->item(i - 1)).right());
+    }
+    QVERIFY(list->viewport()->rect().contains(first));
+    const auto capture = qEnvironmentVariable("LINGYA_TOP_COMMAND_CAPTURE_DIR");
+    if (!capture.isEmpty())
+        QVERIFY(
+            menu->grab().save(QDir(capture).filePath(QStringLiteral("顶栏-%1.png").arg(width))));
+    auto *scroll = list->horizontalScrollBar();
+    QTest::mouseClick(next, Qt::LeftButton);
+    QTRY_VERIFY(scroll->value() > 0 && back->isEnabled());
+    QTest::mouseClick(back, Qt::LeftButton);
+    QTRY_COMPARE(scroll->value(), 0);
+    const int originalWidth = strip->width();
+    window.resize(width + 120, 760);
+    QTRY_VERIFY(strip->width() > originalWidth);
+    window.resize(width, 760);
+    QTRY_COMPARE(strip->width(), originalWidth);
+    QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, first.center());
+    QCOMPARE(executed.count(), 1);
+    QTRY_VERIFY(window.findChild<QWidget *>("homePage")->isVisible());
+    QVERIFY(list->isVisible() && account->isVisible());
 }

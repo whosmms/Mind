@@ -5,6 +5,13 @@ QMainWindow, QDialog { background: #F6F8F5; }
 QMenuBar { background: #FFFFFF; padding: 4px 10px; border-bottom: 1px solid #DDE6DF; }
 QMenuBar::item { padding: 6px 12px; background: transparent; }
 QMenuBar::item:selected { background: #DDF2E7; border-radius: 4px; }
+QLineEdit#commandSearchInput { background: #F6F8F5; border: 1px solid #DDE6DF; border-radius: 6px; padding: 3px 5px; }
+QLineEdit#commandSearchInput:focus { border-color: #247A62; }
+QListWidget#commandSearchResults { background: #FFFFFF; border: 0; padding: 0; }
+QListWidget#commandSearchResults::item { padding: 3px 8px; margin: 0 1px; border-radius: 5px; }
+QListWidget#commandSearchResults::item:hover { background: #F0F7F2; }
+QListWidget#commandSearchResults::item:selected { background: #DDF2E7; color: #247A62; }
+QToolButton#previousCommands, QToolButton#nextCommands { font-size: 19px; padding: 0 2px; min-width: 20px; }
 QMenu { background: #FFFFFF; border: 1px solid #DDE6DF; padding: 6px; }
 QMenu::item { padding: 8px 30px 8px 16px; border-radius: 4px; }
 QMenu::item:selected { background: #DDF2E7; color: #247A62; }

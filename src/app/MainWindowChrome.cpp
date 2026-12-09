@@ -90,7 +90,11 @@ QList<SearchableCommand> availableCommands(QTabWidget *tabs, const QList<QMenu *
         seen.insert(action);
         commands.append({action, path, alias});
     };
-    // 优先提供正在浏览的功能区，再列出其他可见页，窄窗折入「更多」的动作同样可用。
+    // 顶栏先列出文件菜单的常用操作，其余命令按当前功能区和其他可见页排序。
+    const auto *file = menus.first();
+    for (auto *action : file->actions())
+        if (!action->menu())
+            append(action, commandCaption(file->title()));
     if (!home)
         for (int offset = 0; offset < tabs->count(); ++offset)
         {
@@ -295,23 +299,10 @@ void MainWindow::buildEditorChrome()
     }
     auto commandMenus = categories;
     commandMenus.prepend(qobject_cast<QMenu *>(findChild<QAction *>("newProject")->parent()));
-    auto *findCommand = menuBar()->addAction(QStringLiteral("查找命令…"));
+    auto *findCommand = new QAction(chromeIcon(Glyph::Search), QStringLiteral("查找命令…"), this);
     findCommand->setObjectName("showCommandSearch");
     findCommand->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+P")));
-    connect(findCommand, &QAction::triggered, this,
-            [this, tabs, commandMenus, findCommand]
-            {
-                QPointer<QAction> chosen;
-                {
-                    CommandSearch dialog(
-                        availableCommands(tabs, commandMenus, m_recentMenu, m_homeVisible),
-                        findCommand->shortcut(), this);
-                    if (dialog.exec() == QDialog::Accepted)
-                        chosen = dialog.selected();
-                }
-                if (chosen && chosen->isEnabled() && chosen->isVisible())
-                    chosen->trigger();
-            });
+    addAction(findCommand);
     auto *compactRibbon = new QAction(QStringLiteral("紧凑功能区"), tabs);
     compactRibbon->setObjectName("compactRibbon");
     compactRibbon->setCheckable(true);
@@ -615,6 +606,23 @@ void MainWindow::buildEditorChrome()
             pageHeight = qMax(pageHeight, scroll->widget()->sizeHint().height());
         }
     tabs->setMinimumHeight(pageHeight + tabs->tabBar()->sizeHint().height() + 20);
+    auto *strip = new CommandSearch(
+        menuBar(), commandMenus.first()->menuAction(), account, findCommand,
+        [this, tabs, commandMenus]
+        { return availableCommands(tabs, commandMenus, m_recentMenu, m_homeVisible); });
+    for (auto *menu : commandMenus)
+    {
+        menu->installEventFilter(strip);
+        for (auto *child : menu->findChildren<QMenu *>())
+            if (child != m_recentMenu)
+                child->installEventFilter(strip);
+    }
+    for (auto *button : tabs->findChildren<QToolButton *>())
+        if (auto *action = button->defaultAction())
+            connect(action, &QAction::changed, strip, &CommandSearch::requestRefresh,
+                    Qt::UniqueConnection);
+    connect(m_centralStack, &QStackedWidget::currentChanged, strip, &CommandSearch::requestRefresh);
+    connect(tabs, &QTabWidget::currentChanged, strip, &CommandSearch::requestRefresh);
     resizeEditorChrome();
 }
 

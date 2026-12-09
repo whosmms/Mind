@@ -233,6 +233,8 @@ private slots:
     void commandSearchFiltersAndExecutes();
     void commandSearchHonorsContextAndDismissal();
     void commandSearchPreservesExistingShortcut();
+    void topCommandBarStaysInSingleRow_data();
+    void topCommandBarStaysInSingleRow();
     void homeRecoveryReturnsToEditor();
     void presentationPlaybackRestoresEditor();
     void exportDialogIsReadOnly();
