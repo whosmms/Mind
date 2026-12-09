@@ -190,6 +190,11 @@ void TstUi::topCommandBarStaysInSingleRow()
     auto *home = window.findChild<QAction *>("showHomePage");
     QVERIFY(strip && account && list && next && back && home);
     QSignalSpy executed(home, &QAction::triggered);
+    // Windows 首次显示期间会先按展开的功能区计算最小宽度，待布局就绪后再取指定宽度。
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QTRY_VERIFY(window.minimumWidth() <= width);
+    window.resize(width, 760);
+    QTRY_COMPARE(menu->width(), width);
     QTRY_VERIFY(list->count() > 8 && next->isVisible() && next->isEnabled());
     const auto fileRect = menu->actionGeometry(menu->actions().first());
     QVERIFY(fileRect.right() < strip->geometry().left());
