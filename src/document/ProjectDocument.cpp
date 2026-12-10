@@ -36,12 +36,24 @@ void ProjectDocument::replaceProject(Project next) {
             ProjectJson::toBytes(withSnapshots).size() <= Limits::kMaxFileBytes)
             next = std::move(withSnapshots);
     }
+    m_studyProgress.clear();
     applySnapshot(std::move(next));
 }
 
 void ProjectDocument::applySnapshot(Project next) {
     // 只变更数据，不在此处发信号：QUndoStack::push/undo/redo的重放栈内canUndo尚未就绪，
     // changed由CommandService在栈操作完成后经notifyChanged()统一发出（见D-M0-13）
+    if (!m_studyProgress.isEmpty())
+        for (auto &card : next.cards)
+        {
+            const auto progress = m_studyProgress.constFind(card.id);
+            if (progress != m_studyProgress.cend())
+            {
+                card.status = progress->status;
+                card.lastReviewedAt = progress->reviewedAt;
+                card.reviewIntervalDays = progress->intervalDays;
+            }
+        }
     m_project = std::move(next);
     ++m_sessionRevision;   // 编辑、撤销、重做、替换工程都递增，拒绝迟到结果的依据（§5.1）
     m_dirty = true;

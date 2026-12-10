@@ -1,5 +1,7 @@
 #include "services/TemplateLibrary.h"
 #include "domain/ProjectFactory.h"
+#include "services/LayoutTemplates.h"
+#include "services/ScenarioTemplates.h"
 #include <QUuid>
 #include <algorithm>
 namespace lingya::TemplateLibrary
@@ -13,30 +15,40 @@ ID uuid()
 } // namespace
 QVector<Entry> entries()
 {
-    return {{"map-bilateral", "双向导图", "mindmap", "中心主题向两侧展开"},
-            {"map-right", "向右逻辑图", "mindmap", "从左到右梳理多级要点"},
-            {"map-left", "向左逻辑图", "mindmap", "从右到左展开"},
-            {"map-down", "向下组织结构", "mindmap", "上级与下级纵向层次"},
-            {"map-up", "向上树形图", "mindmap", "由下向上汇聚层次"},
-            {"map-study", "课程知识树", "mindmap", "概念、方法、练习、复盘"},
-            {"map-brainstorm", "头脑风暴", "mindmap", "问题、想法、资源与行动"},
-            {"map-goal", "目标拆解", "mindmap", "目标、指标、阶段与行动"},
-            {"fish-quality", "质量根因分析", "fishbone", "人员、设备、材料、方法、测量、环境"},
-            {"fish-study", "学习问题分析", "fishbone", "基础、方法、练习、反馈、时间、环境"},
-            {"fish-retro", "项目复盘鱼骨", "fishbone", "目标、流程、协作、资源、风险、反馈"},
-            {"fish-project", "交付延期分析", "fishbone", "需求、计划、技术、人员、依赖、变更"},
-            {"flow-sequence", "顺序流程", "flowchart", "开始、处理、检查、结束"},
-            {"flow-decision", "条件分支", "flowchart", "是/否两条路径"},
-            {"flow-cycle", "循环与重试", "flowchart", "判断后返回处理步骤"},
-            {"flow-approval", "审批流程", "flowchart", "提交、审核、批准或修改"},
-            {"flow-timeline", "横向时间轴", "flowchart", "里程碑沿横轴排列"},
-            {"flow-timeline-v", "纵向时间轴", "flowchart", "里程碑从上到下排列"},
-            {"flow-org", "层级组织流程", "flowchart", "负责人分派到多个团队"},
-            {"flow-swimlane", "跨角色协作", "flowchart", "按颜色区分发起、处理和复核角色"},
-            {"gantt-project", "项目实施计划", "gantt", "启动、开发、测试、交付"},
-            {"gantt-thesis", "论文写作计划", "gantt", "调研、方案、实验、写作、修改"},
-            {"gantt-study", "课程复习计划", "gantt", "分日复习与阶段总结"},
-            {"gantt-release", "版本发布计划", "gantt", "功能冻结、回归、打包、交付"}};
+    QVector<Entry> catalog{
+        {"map-bilateral", "双向导图", "mindmap", "中心主题向两侧展开"},
+        {"map-right", "向右逻辑图", "mindmap", "从左到右梳理多级要点"},
+        {"map-left", "向左逻辑图", "mindmap", "从右到左展开"},
+        {"map-down", "向下组织结构", "mindmap", "上级与下级纵向层次"},
+        {"map-up", "向上树形图", "mindmap", "由下向上汇聚层次"},
+        {"map-study", "课程知识树", "mindmap", "概念、方法、练习、复盘"},
+        {"map-brainstorm", "头脑风暴", "mindmap", "问题、想法、资源与行动"},
+        {"map-goal", "目标拆解", "mindmap", "目标、指标、阶段与行动"},
+        {"fish-quality", "质量根因分析", "fishbone", "人员、设备、材料、方法、测量、环境"},
+        {"fish-study", "学习问题分析", "fishbone", "基础、方法、练习、反馈、时间、环境"},
+        {"fish-retro", "项目复盘鱼骨", "fishbone", "目标、流程、协作、资源、风险、反馈"},
+        {"fish-project", "交付延期分析", "fishbone", "需求、计划、技术、人员、依赖、变更"},
+        {"flow-sequence", "顺序流程", "flowchart", "开始、处理、检查、结束"},
+        {"flow-decision", "条件分支", "flowchart", "是/否两条路径"},
+        {"flow-cycle", "循环与重试", "flowchart", "判断后返回处理步骤"},
+        {"flow-approval", "审批流程", "flowchart", "提交、审核、批准或修改"},
+        {"flow-timeline", "横向时间轴", "flowchart", "里程碑沿横轴排列"},
+        {"flow-timeline-v", "纵向时间轴", "flowchart", "里程碑从上到下排列"},
+        {"flow-org", "层级组织流程", "flowchart", "负责人分派到多个团队"},
+        {"flow-swimlane", "跨角色协作", "flowchart", "按颜色区分发起、处理和复核角色"},
+        {"gantt-project", "项目实施计划", "gantt", "启动、开发、测试、交付"},
+        {"gantt-thesis", "论文写作计划", "gantt", "调研、方案、实验、写作、修改"},
+        {"gantt-study", "课程复习计划", "gantt", "分日复习与阶段总结"},
+        {"gantt-release", "版本发布计划", "gantt", "功能冻结、回归、打包、交付"}};
+    for (const auto &tree : scenarios::trees)
+        catalog.append(tree.entry);
+    for (const auto &flow : scenarios::flows)
+        catalog.append(flow.entry);
+    for (const auto &plan : scenarios::plans)
+        catalog.append(plan.entry);
+    for (const auto &tree : layouts::trees)
+        catalog.append(tree.entry);
+    return catalog;
 }
 std::variant<Project, AppError> create(const QString &id)
 {
@@ -46,6 +58,67 @@ std::variant<Project, AppError> create(const QString &id)
             entry = e;
     if (entry.id.isEmpty())
         return AppError{"INVALID_ARGUMENT", QStringLiteral("未知模板")};
+    for (const auto &outline : layouts::trees)
+    {
+        if (outline.entry.id != id)
+            continue;
+        auto p = ProjectFactory::createMindmap(entry.title);
+        auto &tree = std::get<TreeSheet>(p.sheets.first());
+        tree.kind = entry.kind;
+        if (tree.kind == "fishbone")
+            tree.layout = "fishbone";
+        tree.name = entry.title;
+        tree.nodes[tree.rootId].title = outline.root;
+        QVector<ID> ids{tree.rootId};
+        QHash<ID, int> nextOrder;
+        for (const auto &topic : outline.topics)
+        {
+            TreeNode node;
+            node.id = uuid();
+            node.title = topic.title;
+            const ID parent = ids.at(topic.parent);
+            node.parentId = parent;
+            node.order = nextOrder[parent]++;
+            node.contentRevision = 1;
+            node.manualPosition = topic.position;
+            if (topic.position && topic.parent == 0)
+                node.side = topic.position->x() < 0 ? "left" : "right";
+            tree.nodes.insert(node.id, node);
+            ids.append(node.id);
+        }
+        return p;
+    }
+    for (const auto &scene : scenarios::trees)
+    {
+        if (scene.entry.id != id)
+            continue;
+        // 鱼骨图和思维导图使用同一个树模型。此处从单根开始生成模板自己的分支。
+        auto project = ProjectFactory::createMindmap(entry.title);
+        auto &tree = std::get<TreeSheet>(project.sheets.first());
+        tree.kind = entry.kind;
+        tree.layout = scene.layout;
+        tree.name = entry.title;
+        tree.nodes[tree.rootId].title = scene.root;
+        auto append = [&](const ID &parent, const QString &title, int order)
+        {
+            TreeNode node;
+            node.id = uuid();
+            node.title = title;
+            node.parentId = parent;
+            node.order = order;
+            node.contentRevision = 1;
+            tree.nodes.insert(node.id, node);
+            return node.id;
+        };
+        for (int i = 0; i < scene.branches.size(); ++i)
+        {
+            const auto &branch = scene.branches[i];
+            const auto branchId = append(tree.rootId, branch.title, i);
+            for (int j = 0; j < branch.leaves.size(); ++j)
+                append(branchId, branch.leaves[j], j);
+        }
+        return project;
+    }
     if (entry.kind == "mindmap")
     {
         auto p = ProjectFactory::createMindmap(entry.title);
@@ -158,6 +231,17 @@ std::variant<Project, AppError> create(const QString &id)
             e.style = flow.defaultEdgeStyle;
             flow.edges.append(e);
         };
+        for (const auto &scene : scenarios::flows)
+        {
+            if (scene.entry.id != id)
+                continue;
+            QVector<ID> ids;
+            for (const auto &step : scene.steps)
+                ids.append(node(step.title, step.role, step.position));
+            for (const auto &link : scene.links)
+                edge(ids.at(link.from), ids.at(link.to), link.label);
+            return p;
+        }
         if (id == "flow-timeline" || id == "flow-timeline-v")
         {
             const bool vertical = id.endsWith("-v");
@@ -228,6 +312,24 @@ std::variant<Project, AppError> create(const QString &id)
     else if (id == "gantt-release")
         tasks = {"功能冻结", "全量回归", "安装打包", "交付确认"};
     const auto day = QDate::currentDate();
+    for (const auto &plan : scenarios::plans)
+    {
+        if (plan.entry.id != id)
+            continue;
+        for (const auto &activity : plan.activities)
+        {
+            Task task;
+            task.id = uuid();
+            task.title = activity.title;
+            task.startDate = day.addDays(activity.startDay);
+            task.milestone = activity.durationDays == 0;
+            task.endDate = task.startDate->addDays(qMax(0, activity.durationDays - 1));
+            for (int predecessor : activity.predecessors)
+                task.predecessorIds.append(p.tasks.at(predecessor).id);
+            p.tasks.append(task);
+        }
+        return p;
+    }
     ID previous;
     for (int i = 0; i < tasks.size(); ++i)
     {

@@ -1,0 +1,179 @@
+{
+  "sourceCommit": "9a28e37380c0ec2dc7b762698eea3694a76e4f49",
+  "baselineCommit": "9d52c96f8e817e6d3afd29f203825477d80e4c02",
+  "method": "Qt 6.8.3 离屏运行主窗口和命令对话框，分别按 100% 和 150% 取实测调色板及图标色值，选中行底色取实际截图像素。占位色按不透明度混合后计算相对亮度比，模板取主骨笔画中心像素。旧版占位取上一提交的窗口记录，旧版模板与命令图标比值分别按原绘制色计算。",
+  "checks": [
+    {
+      "commands": {
+        "filteredIcon": "#e5f1ec",
+        "initialIcon": "#e5f1ec",
+        "listPalette": {
+          "base": "#202d2a",
+          "highlight": "#416c59",
+          "placeholder": "#e5f1ec",
+          "placeholderAlpha": 0.501960813999176,
+          "selectedText": "#f7fffa",
+          "text": "#e5f1ec"
+        },
+        "searchPalette": {
+          "base": "#202d2a",
+          "highlight": "#416c59",
+          "placeholder": "#b6cabe",
+          "placeholderAlpha": 1,
+          "selectedText": "#f7fffa",
+          "text": "#e5f1ec"
+        },
+        "selectedIcon": "#e5f1ec",
+        "selectedTitle": "返回首页"
+      },
+      "fishboneAfterSwitchBackToDark": "#75cfae",
+      "fishboneAfterSwitchToLavender": "#675087",
+      "fishboneStroke": "#75cfae",
+      "homeRecentPalette": {
+        "base": "#202d2a",
+        "highlight": "#416c59",
+        "placeholder": "#e5f1ec",
+        "placeholderAlpha": 0.501960813999176,
+        "selectedText": "#f7fffa",
+        "text": "#e5f1ec"
+      },
+      "homeSearchPalette": {
+        "base": "#202d2a",
+        "highlight": "#416c59",
+        "placeholder": "#b6cabe",
+        "placeholderAlpha": 1,
+        "selectedText": "#f7fffa",
+        "text": "#e5f1ec"
+      },
+      "platform": "offscreen",
+      "qt": "6.8.3",
+      "scale": 1,
+      "screenshots": [
+        "深色首页.png",
+        "深色查找命令首屏.png",
+        "深色查找命令.png"
+      ],
+      "sourceCommit": "9a28e37380c0ec2dc7b762698eea3694a76e4f49",
+      "theme": "dark",
+      "sampledSelectedRowBackground": "#324e43",
+      "contrastWithBackground": {
+        "placeholder": {
+          "baseline": 4.26,
+          "current": 8.29
+        },
+        "fishboneStroke": {
+          "baseline": 2.74,
+          "current": 7.68
+        },
+        "commandIconOnBase": {
+          "baseline": 3.43,
+          "current": 12.33
+        },
+        "commandIconOnSelectedRow": {
+          "baseline": 2.19,
+          "current": 7.86
+        }
+      },
+      "screenshotSizes": {
+        "深色首页.png": [
+          1024,
+          700
+        ],
+        "深色查找命令首屏.png": [
+          640,
+          430
+        ],
+        "深色查找命令.png": [
+          640,
+          430
+        ]
+      }
+    },
+    {
+      "commands": {
+        "filteredIcon": "#e5f1ec",
+        "initialIcon": "#e5f1ec",
+        "listPalette": {
+          "base": "#202d2a",
+          "highlight": "#416c59",
+          "placeholder": "#e5f1ec",
+          "placeholderAlpha": 0.501960813999176,
+          "selectedText": "#f7fffa",
+          "text": "#e5f1ec"
+        },
+        "searchPalette": {
+          "base": "#202d2a",
+          "highlight": "#416c59",
+          "placeholder": "#b6cabe",
+          "placeholderAlpha": 1,
+          "selectedText": "#f7fffa",
+          "text": "#e5f1ec"
+        },
+        "selectedIcon": "#e5f1ec",
+        "selectedTitle": "返回首页"
+      },
+      "fishboneAfterSwitchBackToDark": "#75cfae",
+      "fishboneAfterSwitchToLavender": "#675087",
+      "fishboneStroke": "#75cfae",
+      "homeRecentPalette": {
+        "base": "#202d2a",
+        "highlight": "#416c59",
+        "placeholder": "#e5f1ec",
+        "placeholderAlpha": 0.501960813999176,
+        "selectedText": "#f7fffa",
+        "text": "#e5f1ec"
+      },
+      "homeSearchPalette": {
+        "base": "#202d2a",
+        "highlight": "#416c59",
+        "placeholder": "#b6cabe",
+        "placeholderAlpha": 1,
+        "selectedText": "#f7fffa",
+        "text": "#e5f1ec"
+      },
+      "platform": "offscreen",
+      "qt": "6.8.3",
+      "scale": 1.5,
+      "screenshots": [
+        "深色首页.png",
+        "深色查找命令首屏.png",
+        "深色查找命令.png"
+      ],
+      "sourceCommit": "9a28e37380c0ec2dc7b762698eea3694a76e4f49",
+      "theme": "dark",
+      "sampledSelectedRowBackground": "#324e43",
+      "contrastWithBackground": {
+        "placeholder": {
+          "baseline": 4.26,
+          "current": 8.29
+        },
+        "fishboneStroke": {
+          "baseline": 2.74,
+          "current": 7.68
+        },
+        "commandIconOnBase": {
+          "baseline": 3.43,
+          "current": 12.33
+        },
+        "commandIconOnSelectedRow": {
+          "baseline": 2.19,
+          "current": 7.86
+        }
+      },
+      "screenshotSizes": {
+        "深色首页.png": [
+          1536,
+          1050
+        ],
+        "深色查找命令首屏.png": [
+          960,
+          645
+        ],
+        "深色查找命令.png": [
+          960,
+          645
+        ]
+      }
+    }
+  ]
+}

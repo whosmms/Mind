@@ -13,6 +13,11 @@ class PresentationController
     std::variant<int, AppError> start(const TreeSheet &sheet, const PresentationRoute &route);
     bool next();
     bool previous();
+    bool goToStep(int index);
+    const QVector<PresentationStep> &steps() const
+    {
+        return m_steps;
+    }
     void setPaused(bool paused);
     bool paused() const
     {

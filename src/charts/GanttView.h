@@ -50,9 +50,10 @@ signals:
     void taskDatesEdited(const ID& taskId, const QDate& start, const QDate& end);
 
 protected:
-    void mousePressEvent(QMouseEvent* event) override;
-    void mouseMoveEvent(QMouseEvent* event) override;
-    void mouseReleaseEvent(QMouseEvent* event) override;
+  void drawForeground(QPainter *painter, const QRectF &rect) override;
+  void mousePressEvent(QMouseEvent *event) override;
+  void mouseMoveEvent(QMouseEvent *event) override;
+  void mouseReleaseEvent(QMouseEvent *event) override;
 
 private:
     enum class DragMode { None, Move, ResizeStart, ResizeEnd };

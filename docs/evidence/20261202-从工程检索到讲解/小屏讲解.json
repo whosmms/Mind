@@ -1,0 +1,15 @@
+{
+  "sourceCommit": "9a28e37380c0ec2dc7b762698eea3694a76e4f49",
+  "viewport": "800x800",
+  "scale": 1.5,
+  "checks": [
+    "全屏",
+    "步骤直达",
+    "长备注滚动",
+    "画布高度超过250个逻辑像素",
+    "退出后恢复编辑现场"
+  ],
+  "passed": 3,
+  "failed": 0,
+  "skipped": 0
+}

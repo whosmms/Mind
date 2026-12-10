@@ -141,11 +141,14 @@ add_library(lingya_appcore STATIC
     src/charts/GanttLayout.h
     src/charts/GanttLayout.cpp
     src/charts/GanttView.h
+    src/graphics/ActionIcon.cpp
     src/charts/GanttView.cpp
     src/ui/IssuePanel.h
     src/ui/IssuePanel.cpp
     src/ui/AiPanel.h
     src/ui/AiPanel.cpp
+    src/ui/SproutCompanion.h
+    src/ui/SproutCompanion.cpp
     src/ui/TemplateGallery.h
     src/ui/TemplateGallery.cpp
 )

@@ -1,0 +1,23 @@
+{
+  "sourceCommit": "51176c1ed61b13fb99b7295b5369e6e724aaf3d3",
+  "aliveMilliseconds": 7000,
+  "platform": "windows",
+  "packageModules": [
+    "imageformats/qgif.dll",
+    "imageformats/qico.dll",
+    "imageformats/qjpeg.dll",
+    "libgcc_s_seh-1.dll",
+    "libstdc++-6.dll",
+    "libwinpthread-1.dll",
+    "lingya.exe",
+    "platforms/qwindows.dll",
+    "Qt6Core.dll",
+    "Qt6Gui.dll",
+    "Qt6Network.dll",
+    "Qt6Svg.dll",
+    "Qt6Widgets.dll",
+    "styles/qmodernwindowsstyle.dll"
+  ],
+  "externalModules": 0,
+  "stderrBytes": 0
+}

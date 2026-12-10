@@ -2,6 +2,7 @@
 #include "services/AppearanceService.h"
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -11,6 +12,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QScreen>
+#include <QSet>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTextBrowser>
@@ -21,7 +23,16 @@ namespace lingya
 void MainWindow::applyUserShortcuts()
 {
     const auto prefs = AppearanceService::read();
-    for (auto *action : findChildren<QAction *>())
+    const auto actions = findChildren<QAction *>();
+    QSet<QKeySequence> assigned;
+    for (auto *action : actions)
+    {
+        const auto value = prefs.shortcuts.value(action->objectName());
+        if (!value.isEmpty() &&
+            (!action->shortcuts().isEmpty() || action->property("factoryShortcuts").isValid()))
+            assigned.insert(QKeySequence::fromString(value, QKeySequence::PortableText));
+    }
+    for (auto *action : actions)
     {
         if (action->objectName().isEmpty())
             continue;
@@ -43,7 +54,12 @@ void MainWindow::applyUserShortcuts()
         }
         else
             for (const auto &value : action->property("factoryShortcuts").toStringList())
-                sequences.append(QKeySequence::fromString(value, QKeySequence::PortableText));
+            {
+                const auto sequence = QKeySequence::fromString(value, QKeySequence::PortableText);
+                // 升级新版本可能增加默认键，优先保留用户已有的显式绑定。
+                if (!assigned.contains(sequence))
+                    sequences.append(sequence);
+            }
         action->setShortcuts(sequences);
     }
 }
@@ -63,11 +79,17 @@ void MainWindow::showPreferences()
     auto *form = new QFormLayout(appearance);
     auto *theme = new QComboBox(appearance);
     theme->setObjectName("preferenceTheme");
+    theme->addItem(QStringLiteral("跟随系统"), "system");
+    theme->addItem(QStringLiteral("深色"), "dark");
     theme->addItem(QStringLiteral("春芽绿"), "mint");
     theme->addItem(QStringLiteral("浅紫"), "lavender");
     theme->addItem(QStringLiteral("高对比界面"), "projection");
     theme->setCurrentIndex(theme->findData(original.theme));
     form->addRow(QStringLiteral("界面配色"), theme);
+    auto *sprout = new QCheckBox(QStringLiteral("显示小灵芽"), appearance);
+    sprout->setObjectName("preferenceSproutVisible");
+    sprout->setChecked(original.sproutVisible);
+    form->addRow(QStringLiteral("AI 助手"), sprout);
     auto *explain = new QLabel(
         QStringLiteral("界面配色与导图样式可分别设置；这些偏好只保存在本机。"), appearance);
     explain->setWordWrap(true);
@@ -112,10 +134,12 @@ void MainWindow::showPreferences()
         "撤销，Ctrl+Y 重做。大纲与画布同步；Ctrl+F "
         "搜索标题、备注和任务。快捷键可在本页修改。\n\n"
         "## 输出与讲解\n\n通过工具菜单导出 PNG、分页 PDF、Markdown 或 "
-        "TXT；图片导出当前可见内容，大纲包含折叠主题。F5 "
+        "TXT；图像可选展开全部分支，大纲包含折叠主题。F5 "
         "编辑讲解路线并播放，左右键切步，空格暂停计时，Esc 返回。\n\n"
         "## AI "
-        "与文字稿\n\n进入编辑器后打开“AI创作与密钥设置”。生成前检查来源范围和附加要求，先预览再采用"
+        "与文字稿\n\n单击小灵芽可以打开 AI 创作。拖动身体可在主窗口中移动，拖角上的手柄可调整大小。"
+        "右键可关闭它，在“外观”中可重新显示。也可从“创作”打开 AI。"
+        "生成前检查来源范围和附加要求，先预览再采用"
         "。密钥默认只用于本次会话，也可存到 Windows "
         "凭据管理器。生成和连接测试会发送所选材料；退出窗口取消在途请求。稿件可逐段编辑，来源变化只"
         "提示，不自动重写。\n\n"
@@ -142,6 +166,7 @@ void MainWindow::showPreferences()
             {
                 reset = true;
                 theme->setCurrentIndex(0);
+                sprout->setChecked(true);
                 for (int i = 0; i < actions.size(); ++i)
                     editors[i]->setKeySequence(QKeySequence::fromString(
                         actions[i]->property("factoryShortcuts").toStringList().value(0),
@@ -154,6 +179,7 @@ void MainWindow::showPreferences()
         {
             auto prefs = reset ? AppearanceService::Preferences{} : original;
             prefs.theme = theme->currentData().toString();
+            prefs.sproutVisible = sprout->isChecked();
             for (int i = 0; i < actions.size(); ++i)
             {
                 const QString name = actions[i]->objectName();
@@ -169,11 +195,21 @@ void MainWindow::showPreferences()
                 }
             }
             QMap<QString, QString> owners;
-            for (auto *action : actions)
+            for (int i = 0; i < actions.size(); ++i)
             {
-                QStringList values = prefs.shortcuts.contains(action->objectName())
-                                         ? QStringList{prefs.shortcuts.value(action->objectName())}
-                                         : action->property("factoryShortcuts").toStringList();
+                auto *action = actions[i];
+                QStringList values;
+                const auto edited = editors[i]->keySequence().toString(QKeySequence::PortableText);
+                if (!reset && edited == editors[i]->property("initialSequence").toString())
+                {
+                    // 沿用界面上实际生效的绑定，避免把升级时已让出的默认键算作冲突。
+                    for (const auto &sequence : action->shortcuts())
+                        values.append(sequence.toString(QKeySequence::PortableText));
+                }
+                else
+                    values = prefs.shortcuts.contains(action->objectName())
+                                 ? QStringList{prefs.shortcuts.value(action->objectName())}
+                                 : action->property("factoryShortcuts").toStringList();
                 for (const auto &value : values)
                 {
                     if (value.isEmpty())
@@ -203,6 +239,7 @@ void MainWindow::showPreferences()
                 return;
             }
             qApp->setStyleSheet(style);
+            setSproutVisible(prefs.sproutVisible);
             applyUserShortcuts();
             dialog.accept();
         });

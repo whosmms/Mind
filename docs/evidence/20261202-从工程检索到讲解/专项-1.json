@@ -1,0 +1,26 @@
+{
+  "sourceCommit": "9a28e37380c0ec2dc7b762698eea3694a76e4f49",
+  "executableSha256": "777448D76DA073A11A72B104A0EC2887F740159B913F00728959AD17CB1A1A4E",
+  "scale": "1",
+  "slots": [
+    "homeRecentSearchAndDuplicateNames",
+    "homeRecentSearchKeepsUnsavedProject",
+    "commandSearchFiltersAndExecutes",
+    "commandSearchHonorsContextAndDismissal",
+    "commandSearchPreservesExistingShortcut",
+    "offlineReviewPicksTopics",
+    "branchReviewLimitsQueueAndTopicPicker",
+    "branchDraftPreviewAndCardsFromSources",
+    "presentationPlaybackRestoresEditor"
+  ],
+  "passed": 12,
+  "failed": 0,
+  "skipped": 0,
+  "screenshots": [
+    "01-最近工程.png",
+    "02-最近工程窄窗.png",
+    "02-command-search.png",
+    "04-讲解步骤.png",
+    "复习选题.png"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+    "alpha": 0,
+    "devicePixelRatio": 1.5,
+    "hitCompanion": true,
+    "keyDx": 0,
+    "keyDy": 0,
+    "localX": 2,
+    "localY": 26,
+    "menu": [
+        "关闭小灵芽"
+    ],
+    "platform": "windows",
+    "qwindowCompanionClicks": 1,
+    "qwindowUnderlyingButtonClicks": 0,
+    "sourceFingerprint": "cpp:613B24457B690A15EC5DAFF0784D252031B1C78D03C4C43868E7AFF1AF9A7D8D,h:464F2EB29934B8E94692012EB6F0BBC1DBAFB5974DC10CA7318D3AC90A3E48A8",
+    "wmCompanionClicks": 1,
+    "wmUnderlyingButtonClicks": 0
+}

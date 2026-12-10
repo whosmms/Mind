@@ -50,16 +50,17 @@ std::variant<int, AppError> PresentationController::start(const TreeSheet &sheet
 }
 bool PresentationController::next()
 {
-    if (m_index + 1 >= m_steps.size())
-        return false;
-    ++m_index;
-    return true;
+    return goToStep(m_index + 1);
 }
 bool PresentationController::previous()
 {
-    if (m_index == 0)
+    return goToStep(m_index - 1);
+}
+bool PresentationController::goToStep(int index)
+{
+    if (index < 0 || index >= m_steps.size() || index == m_index)
         return false;
-    --m_index;
+    m_index = index;
     return true;
 }
 void PresentationController::setPaused(bool value)

@@ -10,10 +10,11 @@ namespace lingya {
 
 // 复习标记（AI规范§7.1）：与 ReviewCard.status 的 new/review/mastered 三态一致，
 // 不声称实现间隔重复算法（规范明确禁止）。
-enum class ReviewMark {
-    Again,     // 回队尾，status 保持原值，不计完成
-    Reviewed,  // 移出队列，status = "review"，计完成
-    Mastered   // 移出队列，status = "mastered"，计完成
+enum class ReviewMark
+{
+    Again,    // 回队尾，status 为 review，重置为一天，不计完成
+    Reviewed, // 移出队列，status = "review"，计完成
+    Mastered  // 移出队列，status = "mastered"，计完成
 };
 
 // 自评结果：供界面/命令写回卡片 status（本类不修改 Project）
@@ -22,7 +23,7 @@ struct GradeOutcome {
     ReviewMark mark;
 };
 
-// 标记对应的卡片 status（规范§7.1）：Reviewed→review、Mastered→mastered；Again 由调用方保持原值
+// 标记对应的卡片 status（规范§7.1）：Reviewed→review、Mastered→mastered；Again→review
 QString reviewStatusForMark(ReviewMark mark);
 
 // 复习会话状态机（X01）：卡片队列、翻面、自评、结束判定。

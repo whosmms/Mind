@@ -6,6 +6,7 @@
 #include "domain/ProjectFactory.h"
 #include "domain/ProjectValidator.h"
 #include "layout/TreeLayout.h"
+#include "services/FileService.h"
 #include "services/ImageService.h"
 #include "services/ProjectJson.h"
 #include "services/TemplateLibrary.h"
@@ -276,9 +277,19 @@ void TstCanvas::allTemplates_data()
 {
     QTest::addColumn<QString>("id");
     const auto all = TemplateLibrary::entries();
-    QCOMPARE(all.size(), 24);
+    QSet<QString> ids;
+    QMap<QString, int> totals;
     for (const auto &entry : all)
+    {
+        QVERIFY(!ids.contains(entry.id));
+        ids.insert(entry.id);
+        ++totals[entry.kind];
         QTest::newRow(entry.id.toLatin1().constData()) << entry.id;
+    }
+    QCOMPARE(totals.value("mindmap"), 15);
+    QCOMPARE(totals.value("fishbone"), 11);
+    QCOMPARE(totals.value("flowchart"), 15);
+    QCOMPARE(totals.value("gantt"), 11);
 }
 void TstCanvas::allTemplates()
 {
@@ -292,6 +303,78 @@ void TstCanvas::allTemplates()
     const auto read = ProjectJson::fromObject(json);
     QVERIFY(std::holds_alternative<Project>(read));
     QCOMPARE(ProjectJson::toJson(std::get<Project>(read)), json);
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(id + ".lingya");
+    QVERIFY(std::holds_alternative<qint64>(FileService::save(path, project)));
+    const auto reopened = FileService::load(path);
+    QVERIFY(std::holds_alternative<Project>(reopened));
+    QCOMPARE(ProjectJson::toJson(std::get<Project>(reopened)), json);
+    if (id.startsWith("layout-fish-"))
+    {
+        const auto &tree = std::get<TreeSheet>(project.sheets.first());
+        const auto ribs =
+            std::count_if(tree.nodes.cbegin(), tree.nodes.cend(),
+                          [&](const TreeNode &node) { return node.parentId == tree.rootId; });
+        QCOMPARE(ribs, id == "layout-fish-eight" ? 8 : (id == "layout-fish-pair" ? 2 : 1));
+    }
+    if (id.startsWith("layout-flow-"))
+    {
+        const auto &flow = std::get<FlowSheet>(project.sheets.first());
+        QMap<ID, int> in, out;
+        for (const auto &edge : flow.edges)
+        {
+            ++in[edge.targetId];
+            ++out[edge.sourceId];
+        }
+        if (id == "layout-flow-loop")
+            for (const auto &node : flow.nodes)
+            {
+                QCOMPARE(in.value(node.id), 1);
+                QCOMPARE(out.value(node.id), 1);
+            }
+        else if (id == "layout-flow-parallel")
+        {
+            QVERIFY(in.values().contains(3));
+            QVERIFY(out.values().contains(3));
+        }
+        else
+        {
+            QMap<int, int> rows;
+            for (const auto &node : flow.nodes)
+                ++rows[qRound(node.position.y())];
+            QCOMPARE(rows.values(), QList<int>({3, 3}));
+            QCOMPARE(flow.edges.size(), 5);
+        }
+    }
+    if (id.startsWith("layout-gantt-"))
+    {
+        QSet<QDate> starts;
+        int milestones = 0;
+        for (const auto &task : project.tasks)
+        {
+            QVERIFY(task.startDate && task.endDate);
+            if (task.milestone)
+                ++milestones;
+            else
+                starts.insert(*task.startDate);
+        }
+        if (id == "layout-gantt-parallel")
+        {
+            QCOMPARE(starts.size(), 1);
+            QCOMPARE(milestones, 1);
+        }
+        if (id == "layout-gantt-stagger")
+        {
+            QCOMPARE(starts.size(), 5);
+            QCOMPARE(milestones, 0);
+        }
+        if (id == "layout-gantt-gates")
+        {
+            QCOMPARE(starts.size(), 2);
+            QCOMPARE(milestones, 2);
+        }
+    }
     if (const auto *tree = std::get_if<TreeSheet>(&project.sheets.first());
         tree && tree->kind == "mindmap")
     {
@@ -300,7 +383,21 @@ void TstCanvas::allTemplates()
             sizes.append({node.id, 120, 40});
         const auto layout = TreeLayout::layout(*tree, sizes);
         QVERIFY(std::holds_alternative<QVector<TreeLayout::NodePosition>>(layout));
-        const auto points = std::get<QVector<TreeLayout::NodePosition>>(layout);
+        const auto points = TreeLayout::withManualPositions(
+            *tree, std::get<QVector<TreeLayout::NodePosition>>(layout));
+        if (id.startsWith("layout-map-"))
+        {
+            qsizetype pinned = 0;
+            for (const auto &point : points)
+                if (point.id != tree->rootId)
+                {
+                    const auto stored = tree->nodes.value(point.id).manualPosition;
+                    QVERIFY(stored.has_value());
+                    QCOMPARE(QPointF(point.x, point.y), *stored);
+                    ++pinned;
+                }
+            QCOMPARE(pinned, id == "layout-map-radial" ? 8 : 4);
+        }
         for (int a = 0; a < points.size(); ++a)
             for (int b = 0; b < a; ++b)
                 QVERIFY(!QRectF(points[a].x - 60, points[a].y - 20, 120, 40)

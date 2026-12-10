@@ -1,0 +1,13 @@
+{
+  "sourceCommit": "45b320e66cb410927b1d6ee21a220d4c6dcd5c00",
+  "scale": "1",
+  "passed": 5,
+  "failed": 0,
+  "skipped": 0,
+  "categories": [
+    "思维导图",
+    "鱼骨图",
+    "流程图",
+    "甘特图"
+  ]
+}

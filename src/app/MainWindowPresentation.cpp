@@ -2,7 +2,9 @@
 #include "commands/PresentationCommands.h"
 #include "document/ProjectDocument.h"
 #include "features/PresentationController.h"
+#include "graphics/CanvasMotion.h"
 #include "graphics/NodeItem.h"
+#include "ui/PresentationPlayer.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -36,33 +38,6 @@ namespace lingya
 {
 namespace
 {
-class PresentationPlayer : public QDialog
-{
-  public:
-    using QDialog::QDialog;
-    std::function<void(int)> keyAction;
-
-  protected:
-    bool eventFilter(QObject *watched, QEvent *event) override
-    {
-        if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)
-        {
-            auto *key = static_cast<QKeyEvent *>(event);
-            const bool plain =
-                key->modifiers() == Qt::NoModifier || key->modifiers() == Qt::KeypadModifier;
-            if (plain && (key->key() == Qt::Key_Right || key->key() == Qt::Key_Left ||
-                          key->key() == Qt::Key_Space || key->key() == Qt::Key_Escape))
-            {
-                key->accept();
-                if (event->type() == QEvent::KeyPress && !key->isAutoRepeat() && keyAction)
-                    keyAction(key->key());
-                return true;
-            }
-        }
-        return QDialog::eventFilter(watched, event);
-    }
-};
-
 // 投影中只绘制独立画布快照，避免把编辑器的选框与交互控件带过去。
 class ProjectionPicture : public QGraphicsItem
 {
@@ -430,8 +405,27 @@ void MainWindow::playPresentation(const PresentationRoute &route, QScreen *audie
     auto *header = new QLabel(route.title, &player);
     header->setTextFormat(Qt::PlainText);
     header->setObjectName("presentationHeading");
-    column->addWidget(header);
-    auto *view = presentationView(dual ? &projection : m_scene, &player, "presentationCanvas");
+    header->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    header->setToolTip(route.title);
+    auto *steps = new QComboBox(&player);
+    steps->setObjectName("presentationStepDirectory");
+    steps->setAccessibleName(QStringLiteral("讲解步骤目录"));
+    steps->setToolTip(QStringLiteral("选择要跳转的主题，Home 回到第一步，End 跳到最后一步"));
+    steps->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    steps->setMinimumContentsLength(12);
+    steps->setMaximumWidth(320);
+    steps->setMaxVisibleItems(12);
+    for (const auto &entry : controller.steps())
+    {
+        const QString title = tree.nodes.value(entry.nodeId).title.simplified();
+        steps->addItem(QStringLiteral("%1 · %2").arg(steps->count() + 1).arg(title));
+        steps->setItemData(steps->count() - 1, title, Qt::ToolTipRole);
+    }
+    auto *headingRow = new QHBoxLayout;
+    headingRow->addWidget(header, 1);
+    headingRow->addWidget(steps);
+    column->addLayout(headingRow);
+    auto *view = presentationView(&projection, &player, "presentationCanvas");
     column->addWidget(view, 1);
     auto *note = new QLabel(&player);
     note->setObjectName("presentationVisibleNote");
@@ -442,26 +436,44 @@ void MainWindow::playPresentation(const PresentationRoute &route, QScreen *audie
     noteScroll->setFrameShape(QFrame::NoFrame);
     noteScroll->setWidgetResizable(true);
     noteScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    noteScroll->setMaximumHeight(160);
+    noteScroll->setMinimumHeight(dual ? 100 : 60);
+    // 单屏放映时，备注最多占屏高的五分之一，长备注在面板内滚动，留出画布空间。
+    const int sharedNoteHeight =
+        presenterScreen ? qBound(60, presenterScreen->geometry().height() / 5, 160) : 160;
+    noteScroll->setMaximumHeight(dual ? 220 : sharedNoteHeight);
+    note->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    note->setMargin(10);
+    note->setStyleSheet(QStringLiteral("font-size:18px;"));
     noteScroll->setWidget(note);
     noteScroll->hide();
     column->addWidget(noteScroll);
     QLabel *following = nullptr;
+    QLabel *thumbnail = nullptr;
     if (dual)
     {
         following = new QLabel(&player);
         following->setObjectName("presentationFollowing");
         following->setTextFormat(Qt::PlainText);
         following->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-        column->addWidget(following);
+        auto *upNext = new QHBoxLayout;
+        thumbnail = new QLabel(&player);
+        thumbnail->setObjectName("presentationNextThumbnail");
+        thumbnail->setFixedSize(180, 84);
+        upNext->addWidget(thumbnail);
+        upNext->addWidget(following, 1);
+        column->addLayout(upNext);
     }
-    auto *row = new QHBoxLayout;
     auto *previous = new QPushButton(QStringLiteral("← 上一步"), &player),
          *next = new QPushButton(QStringLiteral("下一步 →"), &player),
          *pause = new QPushButton(QStringLiteral("暂停计时"), &player),
          *exit = new QPushButton(QStringLiteral("退出 Esc"), &player);
     previous->setObjectName("presentationPrevious");
     next->setObjectName("presentationNext");
+    previous->setAutoDefault(false);
+    next->setDefault(true);
+    next->setProperty("primary", true);
+    pause->setAutoDefault(false);
+    exit->setAutoDefault(false);
     pause->setObjectName("presentationPause");
     auto *showNote = new QCheckBox(
         dual ? QStringLiteral("显示私有备注") : QStringLiteral("显示备注（观众可见）"), &player);
@@ -470,22 +482,36 @@ void MainWindow::playPresentation(const PresentationRoute &route, QScreen *audie
     noteScroll->setVisible(dual);
     auto *time = new QLabel(QStringLiteral("00:00"), &player);
     time->setObjectName("presentationTime");
+    time->setStyleSheet(QStringLiteral("font-size:24px;font-weight:600;"));
     time->setAccessibleName(QStringLiteral("讲解用时"));
-    row->addWidget(previous);
-    row->addWidget(next);
-    row->addWidget(pause);
-    row->addWidget(showNote);
-    row->addStretch();
-    row->addWidget(time);
-    row->addWidget(exit);
-    column->addLayout(row);
+    auto *navigation = new QHBoxLayout;
+    navigation->addWidget(previous);
+    navigation->addWidget(next);
+    navigation->addWidget(pause);
+    auto *options = new QHBoxLayout;
+    options->addWidget(showNote);
+    options->addStretch();
+    options->addWidget(time);
+    options->addWidget(exit);
+    auto *controls = new QBoxLayout(QBoxLayout::LeftToRight);
+    controls->addLayout(navigation);
+    controls->addLayout(options, 1);
+    column->addLayout(controls);
+    // 用当前主题的真实按钮宽度决定是否换行，避免小屏全屏时底部控件撑宽窗口。
+    player.ensurePolished();
+    const auto margins = column->contentsMargins();
+    if (presenterScreen && controls->sizeHint().width() + margins.left() + margins.right() >
+                               presenterScreen->geometry().width())
+        controls->setDirection(QBoxLayout::TopToBottom);
     const auto update = [&]
     {
         const auto step = controller.current();
         selectNode(step.nodeId);
+        m_motion->settle();
         QRectF bounds;
         for (auto it = m_nodeItems.cbegin(); it != m_nodeItems.cend(); ++it)
         {
+            it.value()->setOpacity(it.key() == step.nodeId ? 1.0 : 0.29);
             ID id = it.key();
             while (tree.nodes.contains(id))
             {
@@ -501,29 +527,57 @@ void MainWindow::playPresentation(const PresentationRoute &route, QScreen *audie
             }
         }
         const auto focus = bounds.adjusted(-70, -70, 70, 70);
-        if (audienceView)
         {
             auto snapshot = captureCanvas();
             projection.clear();
             projection.setSceneRect(snapshot.bounds.united(focus));
             projection.addItem(new ProjectionPicture(std::move(snapshot)));
-            audienceView->fitInView(focus, Qt::KeepAspectRatio);
+            if (auto *current = m_nodeItems.value(step.nodeId))
+            {
+                auto *ring = projection.addPath(current->mapToScene(current->shape()),
+                                                QPen(QColor("#27896E"), 3));
+                ring->setZValue(2);
+            }
+        }
+        if (audienceView)
+        {
             const auto nextStep = controller.following();
+            thumbnail->clear();
+            if (nextStep && tree.nodes.contains(nextStep->nodeId))
+            {
+                const auto &node = tree.nodes.value(nextStep->nodeId);
+                auto style = NodeItem::resolvedStyle(tree.defaultNodeStyle, node.style);
+                NodeItem preview(
+                    NodeItem::displayTitle(node),
+                    NodeItem::styledFont(QFont(QStringLiteral("Microsoft YaHei")), style), nullptr,
+                    node.iconId.value_or(QString{}), style, node.imagePng);
+                QPixmap picture(thumbnail->size());
+                picture.fill(Qt::transparent);
+                QPainter painter(&picture);
+                const auto box = preview.boundingRect();
+                const auto ratio = qMin((picture.width() - 8) / box.width(),
+                                        (picture.height() - 8) / box.height());
+                painter.translate(picture.width() / 2., picture.height() / 2.);
+                painter.scale(ratio, ratio);
+                preview.paintSnapshot(&painter);
+                painter.end();
+                thumbnail->setPixmap(picture);
+            }
             following->setText(
                 nextStep
                     ? QStringLiteral("下一步  ·  %1").arg(tree.nodes.value(nextStep->nodeId).title)
                     : QStringLiteral("已到最后一步"));
         }
-        view->fitInView(focus, Qt::KeepAspectRatio);
+        player.moveCamera(view, audienceView, focus);
         header->setText(
-            QStringLiteral("%1  ·  %2 / %3  ·  %4%5")
+            QStringLiteral("%1  ·  %2 / %3%4")
                 .arg(route.title)
                 .arg(controller.index() + 1)
                 .arg(controller.count())
-                .arg(tree.nodes.value(step.nodeId).title)
                 .arg(controller.skipped()
                          ? QStringLiteral("（跳过%1个已删除步骤）").arg(controller.skipped())
                          : QString()));
+        steps->setCurrentIndex(controller.index());
         note->setText(step.speakerNote);
         note->setMinimumHeight(0);
         note->setMinimumHeight(
@@ -549,6 +603,12 @@ void MainWindow::playPresentation(const PresentationRoute &route, QScreen *audie
     };
     connect(next, &QPushButton::clicked, &player, goNext);
     connect(previous, &QPushButton::clicked, &player, goPrevious);
+    connect(steps, &QComboBox::activated, &player,
+            [&](int index)
+            {
+                if (controller.goToStep(index))
+                    update();
+            });
     connect(pause, &QPushButton::clicked, &player, togglePause);
     connect(exit, &QPushButton::clicked, &player, &QDialog::reject);
     connect(showNote, &QCheckBox::toggled, &player,
@@ -563,6 +623,11 @@ void MainWindow::playPresentation(const PresentationRoute &route, QScreen *audie
             goNext();
         else if (key == Qt::Key_Left)
             goPrevious();
+        else if (key == Qt::Key_Home || key == Qt::Key_End)
+        {
+            if (controller.goToStep(key == Qt::Key_Home ? 0 : controller.count() - 1))
+                update();
+        }
         else if (key == Qt::Key_Space)
             togglePause();
         else if (key == Qt::Key_Escape)

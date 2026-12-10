@@ -9,6 +9,7 @@
 #include "services/TemplateLibrary.h"
 #include "services/UserFileService.h"
 #include "ui/HomePage.h"
+#include "ui/SproutCompanion.h"
 #include "ui/TemplateGallery.h"
 #include <QAction>
 #include <QDir>
@@ -94,10 +95,11 @@ void MainWindow::refreshHomePage()
                 return QIcon{};
             const auto loaded = FileService::load(canonical);
             const auto *project = std::get_if<Project>(&loaded);
-            return project ? TemplateGallery::preview(*project) : QIcon{};
+            return project ? TemplateGallery::recentPreview(*project) : QIcon{};
         });
     m_homePage->setCurrentTitle(m_filePath.isEmpty() ? m_doc->project().title
-                                                     : QFileInfo(m_filePath).completeBaseName());
+                                                     : QFileInfo(m_filePath).completeBaseName(),
+                                TemplateGallery::recentPreview(m_doc->project()));
 }
 
 void MainWindow::showHomePage()
@@ -110,12 +112,15 @@ void MainWindow::showHomePage()
         m_pageBeforeHome = m_centralStack->currentIndex();
         m_editorWindowState = saveState();
         m_homeActionStates.clear();
+        const auto sproutActions =
+            m_sprout ? m_sprout->findChildren<QAction *>() : QList<QAction *>{};
         for (auto *action : findChildren<QAction *>())
         {
             const QString name = action->objectName();
             if (name.isEmpty() || name == "showHomePage" || name == "newProject" ||
                 name == "openProject" || name == "importMindMap" || name == "saveProject" ||
-                name == "showPreferences" || name == "onlineAccount" ||
+                name == "showPreferences" || name == "showCommandSearch" ||
+                sproutActions.contains(action) || name == "onlineAccount" ||
                 name == "onlineAccountSettings")
                 continue;
             m_homeActionStates.append({QPointer<QAction>(action), action->isEnabled()});

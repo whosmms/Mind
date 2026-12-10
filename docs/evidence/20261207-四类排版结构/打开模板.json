@@ -1,0 +1,53 @@
+{
+    "sourceCommit": "45b320e66cb410927b1d6ee21a220d4c6dcd5c00",
+    "templates": [
+        {
+            "id": "layout-flow-serpentine",
+            "visibleNodesOrBars": 6
+        },
+        {
+            "id": "layout-flow-parallel",
+            "visibleNodesOrBars": 5
+        },
+        {
+            "id": "layout-flow-loop",
+            "visibleNodesOrBars": 4
+        },
+        {
+            "id": "layout-gantt-parallel",
+            "visibleNodesOrBars": 5
+        },
+        {
+            "id": "layout-gantt-stagger",
+            "visibleNodesOrBars": 5
+        },
+        {
+            "id": "layout-gantt-gates",
+            "visibleNodesOrBars": 6
+        },
+        {
+            "id": "layout-map-radial",
+            "visibleNodesOrBars": 9
+        },
+        {
+            "id": "layout-map-matrix",
+            "visibleNodesOrBars": 5
+        },
+        {
+            "id": "layout-map-steps",
+            "visibleNodesOrBars": 5
+        },
+        {
+            "id": "layout-fish-chain",
+            "visibleNodesOrBars": 5
+        },
+        {
+            "id": "layout-fish-pair",
+            "visibleNodesOrBars": 9
+        },
+        {
+            "id": "layout-fish-eight",
+            "visibleNodesOrBars": 9
+        }
+    ]
+}
