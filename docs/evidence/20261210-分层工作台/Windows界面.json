@@ -1,0 +1,25 @@
+{
+  "sourceCommit": "b1c9135d5a827ebe79f2bc0224256bcb9d92e8eb",
+  "configuration": "release",
+  "scaleFactor": "1",
+  "platform": "windows",
+  "passed": 5,
+  "failed": 0,
+  "skipped": 0,
+  "cases": [
+    "initTestCase",
+    "topCommandBarStaysInSingleRow (compact)",
+    "topCommandBarStaysInSingleRow (wide)",
+    "topCommandBarStaysInSingleRow (dark)",
+    "cleanupTestCase"
+  ],
+  "images": [
+    "编辑器-1024.png",
+    "编辑器-1536.png",
+    "编辑器-640.png",
+    "首页-1024.png",
+    "首页-1536.png",
+    "首页-640.png",
+    "展开命令.png"
+  ]
+}
