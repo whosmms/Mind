@@ -507,29 +507,29 @@ void MainWindow::buildMenus() {
     fileMenu->addAction(QStringLiteral("新建(&N)"), QKeySequence::New, this,
                         &MainWindow::newProject)->setObjectName(QStringLiteral("newProject"));
     fileMenu
-        ->addAction(QStringLiteral("打开(&O)..."), QKeySequence::Open, this,
+        ->addAction(QStringLiteral("打开(&O)"), QKeySequence::Open, this,
                     &MainWindow::openProject)
         ->setObjectName(QStringLiteral("openProject"));
-    fileMenu->addAction(QStringLiteral("导入导图…"), this, &MainWindow::importMindMap)
+    fileMenu->addAction(QStringLiteral("导入导图"), this, &MainWindow::importMindMap)
         ->setObjectName(QStringLiteral("importMindMap"));
     fileMenu
         ->addAction(QStringLiteral("保存(&S)"), QKeySequence::Save, this,
                     [this] { saveProject(false); })
         ->setObjectName(QStringLiteral("saveProject"));
-    fileMenu->addAction(QStringLiteral("另存为(&A)..."), QKeySequence::SaveAs, this,
+    fileMenu->addAction(QStringLiteral("另存为(&A)"), QKeySequence::SaveAs, this,
                         [this] { saveProject(true); });
-    fileMenu->addAction(QStringLiteral("本机版本历史…"), this, &MainWindow::showVersionHistory)
+    fileMenu->addAction(QStringLiteral("本机版本历史"), this, &MainWindow::showVersionHistory)
         ->setObjectName("versionHistory");
     m_onlineAccountAction =
-        fileMenu->addAction(QStringLiteral("联网账号…"), this, [this] { showOnlineAccount(); });
+        fileMenu->addAction(QStringLiteral("联网账号"), this, [this] { showOnlineAccount(); });
     m_onlineAccountAction->setObjectName("onlineAccount");
-    fileMenu->addAction(QStringLiteral("账号服务设置…"), this, [this] { showOnlineAccount(true); })
+    fileMenu->addAction(QStringLiteral("账号服务设置"), this, [this] { showOnlineAccount(true); })
         ->setObjectName("onlineAccountSettings");
-    m_loginAction = fileMenu->addAction(QStringLiteral("本机账号（旧）..."), this,
+    m_loginAction = fileMenu->addAction(QStringLiteral("本机账号（旧）"), this,
                                         &MainWindow::showLoginDialog);
     m_logoutAction = fileMenu->addAction(QStringLiteral("退出登录(&I)"), this,
                                          &MainWindow::logoutSession);
-    m_ownedFilesAction = fileMenu->addAction(QStringLiteral("我的文件(&M)..."), this,
+    m_ownedFilesAction = fileMenu->addAction(QStringLiteral("我的文件(&M)"), this,
                                              &MainWindow::showOwnedFilesDialog);
     updateSessionActions();
     m_recentMenu = fileMenu->addMenu(QStringLiteral("最近文件(&R)"));
@@ -577,11 +577,11 @@ void MainWindow::buildMenus() {
     toolbar->addAction(m_siblingAction);
     toolbar->addAction(renameAction);
     toolbar->addAction(m_deleteAction);
-    m_propertiesAction = editMenu->addAction(QStringLiteral("主题属性…"), this,
+    m_propertiesAction = editMenu->addAction(QStringLiteral("主题属性"), this,
                                               &MainWindow::editSelectedNodeProperties);
     m_propertiesAction->setObjectName(QStringLiteral("editNodeProperties"));
     m_styleAction =
-        editMenu->addAction(QStringLiteral("节点样式…"), this, &MainWindow::editSelectedNodeStyle);
+        editMenu->addAction(QStringLiteral("节点样式"), this, &MainWindow::editSelectedNodeStyle);
     m_styleAction->setObjectName(QStringLiteral("editNodeStyle"));
     m_openLinkAction = editMenu->addAction(QStringLiteral("打开主题链接"), this,
                                             &MainWindow::openSelectedNodeLink);
@@ -590,7 +590,7 @@ void MainWindow::buildMenus() {
     toolbar->addAction(m_propertiesAction);
     toolbar->addAction(m_styleAction);
     m_tagsAction =
-        editMenu->addAction(QStringLiteral("主题标签…"), this, &MainWindow::editSelectedNodeTags);
+        editMenu->addAction(QStringLiteral("主题标签"), this, &MainWindow::editSelectedNodeTags);
     m_tagsAction->setObjectName(QStringLiteral("editNodeTags"));
     toolbar->addAction(m_tagsAction);
     toolbar->addAction(m_openLinkAction);
@@ -2842,20 +2842,20 @@ void MainWindow::buildEditorActions(QMenu *editMenu)
                     &MainWindow::pasteSelection)
         ->setObjectName(QStringLiteral("pasteTopic"));
     clipboard
-        ->addAction(QStringLiteral("粘贴大纲为子主题…"), this, &MainWindow::pasteOutlineAsChildren)
+        ->addAction(QStringLiteral("粘贴大纲为子主题"), this, &MainWindow::pasteOutlineAsChildren)
         ->setObjectName(QStringLiteral("pasteOutline"));
-    editMenu->addAction(QStringLiteral("工作表默认样式…"), this, [this] { editNodeStyle(true); })
+    editMenu->addAction(QStringLiteral("工作表默认样式"), this, [this] { editNodeStyle(true); })
         ->setObjectName(QStringLiteral("editSheetStyle"));
-    editMenu->addAction(QStringLiteral("关系线…"), this, &MainWindow::editRelations)
+    editMenu->addAction(QStringLiteral("关系线"), this, &MainWindow::editRelations)
         ->setObjectName(QStringLiteral("editRelations"));
-    editMenu->addAction(QStringLiteral("外框与概要…"), this, &MainWindow::editAnnotations)
+    editMenu->addAction(QStringLiteral("外框与概要"), this, &MainWindow::editAnnotations)
         ->setObjectName(QStringLiteral("editAnnotations"));
-    editMenu->addAction(QStringLiteral("主题批注…"), this, &MainWindow::editComments)
+    editMenu->addAction(QStringLiteral("主题批注"), this, &MainWindow::editComments)
         ->setObjectName(QStringLiteral("editComments"));
     auto *sheets = menuBar()->addMenu(QStringLiteral("工作表"));
-    sheets->addAction(QStringLiteral("新建工作表…"), this, &MainWindow::createSheet)
+    sheets->addAction(QStringLiteral("新建工作表"), this, &MainWindow::createSheet)
         ->setObjectName(QStringLiteral("createSheet"));
-    sheets->addAction(QStringLiteral("工作表改名…"), this, &MainWindow::renameSheet)
+    sheets->addAction(QStringLiteral("工作表改名"), this, &MainWindow::renameSheet)
         ->setObjectName(QStringLiteral("renameSheet"));
     sheets
         ->addAction(QStringLiteral("导图／鱼骨切换"), this,
@@ -2874,7 +2874,7 @@ void MainWindow::buildEditorActions(QMenu *editMenu)
                                        error->message);
                     })
         ->setObjectName(QStringLiteral("changeSheetKind"));
-    sheets->addAction(QStringLiteral("删除当前工作表…"), this, &MainWindow::deleteSheet)
+    sheets->addAction(QStringLiteral("删除当前工作表"), this, &MainWindow::deleteSheet)
         ->setObjectName(QStringLiteral("deleteSheet"));
     auto *bar = addToolBar(QStringLiteral("工作表"));
     bar->setObjectName(QStringLiteral("sheetToolbar"));

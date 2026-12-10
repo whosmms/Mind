@@ -395,9 +395,9 @@ void MainWindow::buildFlowActions(QMenu *editMenu)
         action->setObjectName(QString::fromLatin1(name));
         return action;
     };
-    add(QStringLiteral("新增流程节点…"), "addFlowNode", [this] { editFlowNode(true); });
-    add(QStringLiteral("编辑流程节点…"), "editFlowNode", [this] { editFlowNode(false); });
-    add(QStringLiteral("有向连线…"), "editFlowEdges", [this] { editFlowEdge(); });
+    add(QStringLiteral("新增流程节点"), "addFlowNode", [this] { editFlowNode(true); });
+    add(QStringLiteral("编辑流程节点"), "editFlowNode", [this] { editFlowNode(false); });
+    add(QStringLiteral("有向连线"), "editFlowEdges", [this] { editFlowEdge(); });
     add(QStringLiteral("自动布局（可撤回）"), "layoutFlow", [this] { layoutFlow(); });
     auto *snap = add(QStringLiteral("移动吸附到20像素网格"), "flowSnap", [] {});
     snap->setCheckable(true);

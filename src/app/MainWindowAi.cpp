@@ -531,10 +531,10 @@ void MainWindow::openDraftManager(const ID &draftId)
     auto *row = new QHBoxLayout;
     auto *save = new QPushButton(QStringLiteral("保存修改"), &dialog),
          *copy = new QPushButton(QStringLiteral("复制全文"), &dialog),
-         *exportButton = new QPushButton(QStringLiteral("导出文字…"), &dialog),
+         *exportButton = new QPushButton(QStringLiteral("导出文字"), &dialog),
          *locate = new QPushButton(QStringLiteral("定位来源"), &dialog),
-         *compare = new QPushButton(QStringLiteral("对照来源…"), &dialog),
-         *reviewSources = new QPushButton(QStringLiteral("把来源加入复习…"), &dialog),
+         *compare = new QPushButton(QStringLiteral("对照来源"), &dialog),
+         *reviewSources = new QPushButton(QStringLiteral("把来源加入复习"), &dialog),
          *erase = new QPushButton(QStringLiteral("删除稿件"), &dialog),
          *close = new QPushButton(QStringLiteral("关闭"), &dialog);
     save->setObjectName("saveDraftText");

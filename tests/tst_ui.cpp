@@ -5822,7 +5822,10 @@ void TstUi::desktopChromeModesAndResponsiveLayout()
     QVERIFY(window.findChild<QToolButton *>("ribbonMore")->isVisible());
     QVERIFY(ribbon->height() + 20 < fullRibbonHeight);
     QVERIFY(QMetaObject::invokeMethod(moreMenu, "aboutToShow", Qt::DirectConnection));
-    QVERIFY(moreMenu->actions().contains(window.findChild<QAction *>("saveProject")));
+    auto *quickSave = window.findChild<QToolButton *>("chrome_saveProject");
+    QVERIFY(quickSave && quickSave->isVisible());
+    QCOMPARE(quickSave->defaultAction(), window.findChild<QAction *>("saveProject"));
+    QVERIFY(!moreMenu->actions().contains(quickSave->defaultAction()));
     QVERIFY(!moreMenu->actions().contains(window.findChild<QAction *>("undoEdit")));
     QVERIFY(!moreMenu->actions().contains(compactRibbon));
     QVERIFY(window.findChild<QToolButton *>("chrome_undoEdit")->isVisible());

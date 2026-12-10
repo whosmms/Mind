@@ -98,7 +98,8 @@ void MainWindow::refreshHomePage()
             return project ? TemplateGallery::recentPreview(*project) : QIcon{};
         });
     m_homePage->setCurrentTitle(m_filePath.isEmpty() ? m_doc->project().title
-                                                     : QFileInfo(m_filePath).completeBaseName());
+                                                     : QFileInfo(m_filePath).completeBaseName(),
+                                TemplateGallery::recentPreview(m_doc->project()));
 }
 
 void MainWindow::showHomePage()

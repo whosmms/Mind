@@ -30,9 +30,9 @@ namespace lingya
 void MainWindow::buildCompletionActions()
 {
     auto *menu = menuBar()->addMenu(QStringLiteral("创作与输出"));
-    menu->addAction(QStringLiteral("结构与模板…"), this, [this] { showTemplates(!m_homeVisible); })
+    menu->addAction(QStringLiteral("结构与模板"), this, [this] { showTemplates(!m_homeVisible); })
         ->setObjectName("showTemplateGallery");
-    menu->addAction(QStringLiteral("插入画布图片…"), this,
+    menu->addAction(QStringLiteral("插入画布图片"), this,
                     [this]
                     {
                         auto *view = m_centralStack->currentIndex() == 1
@@ -42,29 +42,29 @@ void MainWindow::buildCompletionActions()
                             insertCanvasImage(view->mapToScene(view->viewport()->rect().center()));
                     })
         ->setObjectName("insertCanvasImage");
-    menu->addAction(QStringLiteral("插入节点图片…"), this,
+    menu->addAction(QStringLiteral("插入节点图片"), this,
                     [this]
                     {
                         if (m_nodeItems.contains(m_selectedNodeId))
                             chooseNodeImage(m_selectedNodeId);
                     })
         ->setObjectName("insertNodeImageAction");
-    auto *search = menu->addAction(QStringLiteral("查找和替换…"), this, &MainWindow::showSearch);
+    auto *search = menu->addAction(QStringLiteral("查找和替换"), this, &MainWindow::showSearch);
     search->setObjectName("showSearch");
     search->setShortcuts({QKeySequence::Find, QKeySequence(Qt::CTRL | Qt::Key_H)});
-    menu->addAction(QStringLiteral("设置与帮助…"), this, &MainWindow::showPreferences)
+    menu->addAction(QStringLiteral("设置与帮助"), this, &MainWindow::showPreferences)
         ->setObjectName("showPreferences");
     menu->addSeparator();
-    menu->addAction(QStringLiteral("AI创作与密钥设置…"), this, &MainWindow::showAiWorkspace)
+    menu->addAction(QStringLiteral("AI创作与密钥设置"), this, &MainWindow::showAiWorkspace)
         ->setObjectName("showAiWorkspace");
-    menu->addAction(QStringLiteral("工程文字稿…"), this, &MainWindow::manageDrafts)
+    menu->addAction(QStringLiteral("工程文字稿"), this, &MainWindow::manageDrafts)
         ->setObjectName("manageDrafts");
     auto *presentation =
-        menu->addAction(QStringLiteral("分支讲解…"), this, &MainWindow::managePresentation);
+        menu->addAction(QStringLiteral("分支讲解"), this, &MainWindow::managePresentation);
     presentation->setObjectName("managePresentation");
     presentation->setShortcut(QKeySequence(Qt::Key_F5));
     auto *exportAction =
-        menu->addAction(QStringLiteral("导出工作表…"), this, &MainWindow::exportCurrentSheet);
+        menu->addAction(QStringLiteral("导出工作表"), this, &MainWindow::exportCurrentSheet);
     exportAction->setObjectName("exportSheet");
 }
 
@@ -240,7 +240,7 @@ void MainWindow::exportCurrentSheet()
     update();
     auto *buttons =
         new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dialog);
-    buttons->button(QDialogButtonBox::Save)->setText(QStringLiteral("导出…"));
+    buttons->button(QDialogButtonBox::Save)->setText(QStringLiteral("导出"));
     buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
     column->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);

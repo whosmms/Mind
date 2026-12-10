@@ -1860,7 +1860,7 @@ void TstUi::namedColorsAndCustomPicker()
     {
         QVERIFY(!fill->itemText(row).contains('#'));
     }
-    const int custom = fill->findText(QStringLiteral("选择自定义颜色…"));
+    const int custom = fill->findText(QStringLiteral("选择自定义颜色"));
     QVERIFY(custom >= 0);
     const auto original = ProjectJson::toJson(doc->project());
     const auto revision = doc->sessionRevision();

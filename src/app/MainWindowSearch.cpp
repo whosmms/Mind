@@ -104,7 +104,7 @@ void MainWindow::showSearch()
     locate->setObjectName("locateSearchResult");
     auto *replaceSelected = new QPushButton(QStringLiteral("替换所选"), &dialog);
     replaceSelected->setObjectName("replaceSearchSelection");
-    auto *replaceAll = new QPushButton(QStringLiteral("全部替换…"), &dialog);
+    auto *replaceAll = new QPushButton(QStringLiteral("全部替换"), &dialog);
     replaceAll->setObjectName("replaceAllSearchResults");
     row->addWidget(locate);
     row->addWidget(replaceSelected);

@@ -105,8 +105,7 @@ void TstUi::commandSearchFiltersAndExecutes()
     QVERIFY(list->currentItem()->toolTip().contains(QStringLiteral("Ctrl+Alt+8")));
     const auto capture = qEnvironmentVariable("LINGYA_TOP_COMMAND_CAPTURE_DIR");
     if (!capture.isEmpty())
-        QVERIFY(window.menuBar()->grab().save(
-            QDir(capture).filePath(QStringLiteral("按快捷键筛选.png"))));
+        QVERIFY(window.grab().save(QDir(capture).filePath(QStringLiteral("按快捷键筛选.png"))));
     QInputMethodEvent preedit(QStringLiteral("shi"), {});
     QApplication::sendEvent(query, &preedit);
     QTest::keyClick(query, Qt::Key_Return);
@@ -150,7 +149,7 @@ void TstUi::commandSearchHonorsContextAndDismissal()
             QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, point);
         }
         QTRY_VERIFY(empty->isVisible());
-        QVERIFY(!window.findChild<QToolButton *>("nextCommands")->isVisible());
+        QVERIFY(query->isVisible());
         if (context == 2)
         {
             query->setText(QStringLiteral("导入导图"));
@@ -159,7 +158,7 @@ void TstUi::commandSearchHonorsContextAndDismissal()
         }
         QTest::keyClick(query, Qt::Key_Escape);
         QVERIFY(query->text().isEmpty());
-        QVERIFY(list->isVisible());
+        QVERIFY(!list->isVisible() && !empty->isVisible());
     }
     QCOMPARE(executed.count(), 0);
 }
@@ -177,7 +176,7 @@ void TstUi::topCommandBarStaysInSingleRow()
     QFETCH(int, width);
     QFETCH(QString, theme);
     MainWindow window;
-    loadEditorFixture(window, canvasProject(2, 1));
+    loadEditorFixture(window, std::get<Project>(TemplateLibrary::create("map-study")));
     window.setStyleSheet(AppearanceService::styleSheet(theme));
     window.resize(width, 760);
     window.show();
@@ -185,48 +184,85 @@ void TstUi::topCommandBarStaysInSingleRow()
     auto *strip = window.findChild<QWidget *>("topCommandBar");
     auto *account = menu->cornerWidget(Qt::TopRightCorner);
     auto *list = window.findChild<QListWidget *>("commandSearchResults");
-    auto *next = window.findChild<QToolButton *>("nextCommands");
-    auto *back = window.findChild<QToolButton *>("previousCommands");
+    auto *query = window.findChild<QLineEdit *>("commandSearchInput");
+    auto *panel = window.findChild<QFrame *>("commandResultsPanel");
     auto *home = window.findChild<QAction *>("showHomePage");
-    QVERIFY(strip && account && list && next && back && home);
+    QVERIFY(strip && account && list && panel && query && home);
     QSignalSpy executed(home, &QAction::triggered);
     // Windows 首次显示期间会先按展开的功能区计算最小宽度，待布局就绪后再取指定宽度。
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     QTRY_VERIFY(window.minimumWidth() <= width);
     window.resize(width, 760);
     QTRY_COMPARE(menu->width(), width);
-    QTRY_VERIFY(list->count() > 8 && next->isVisible() && next->isEnabled());
+    window.findChild<QAction *>("fitTopic")->trigger();
+    QVERIFY(!panel->isVisible());
     const auto fileRect = menu->actionGeometry(menu->actions().first());
     QVERIFY(fileRect.right() < strip->geometry().left());
     QVERIFY(strip->geometry().right() < account->geometry().left());
     QVERIFY(menu->rect().contains(strip->geometry()));
-    const auto first = list->visualItemRect(list->item(0));
-    QCOMPARE(list->item(0)->text(), QStringLiteral("返回首页"));
-    QCOMPARE(list->item(1)->text(), QStringLiteral("新建"));
-    QVERIFY(list->item(1)->toolTip().contains(QStringLiteral("Ctrl+N")));
-    for (int i = 1; i < list->count(); ++i)
+    int right = 0;
+    for (auto id : {"newProject", "openProject", "saveProject"})
     {
-        const auto rect = list->visualItemRect(list->item(i));
-        QCOMPARE(rect.center().y(), first.center().y());
-        QVERIFY(rect.left() >= list->visualItemRect(list->item(i - 1)).right());
+        auto *button = strip->findChild<QToolButton *>(QStringLiteral("chrome_") + id);
+        QVERIFY(button && button->isVisible() && button->geometry().left() >= right);
+        QCOMPARE(button->defaultAction(), window.findChild<QAction *>(id));
+        right = button->geometry().right();
     }
-    QVERIFY(list->viewport()->rect().contains(first));
+    QVERIFY(right < query->geometry().left());
+    QCOMPARE(strip->findChildren<QToolButton *>(QString(), Qt::FindDirectChildrenOnly).size(), 3);
     const auto capture = qEnvironmentVariable("LINGYA_TOP_COMMAND_CAPTURE_DIR");
     if (!capture.isEmpty())
         QVERIFY(
-            menu->grab().save(QDir(capture).filePath(QStringLiteral("顶栏-%1.png").arg(width))));
-    auto *scroll = list->horizontalScrollBar();
-    QTest::mouseClick(next, Qt::LeftButton);
-    QTRY_VERIFY(scroll->value() > 0 && back->isEnabled());
-    QTest::mouseClick(back, Qt::LeftButton);
-    QTRY_COMPARE(scroll->value(), 0);
+            window.grab().save(QDir(capture).filePath(QStringLiteral("编辑器-%1.png").arg(width))));
+    QTest::mouseClick(query, Qt::LeftButton);
+    QTRY_VERIFY(panel->isVisible() && list->count() > 8);
+    QVERIFY(window.rect().contains(panel->geometry()));
+    QVERIFY(panel->y() >= query->mapTo(&window, query->rect().bottomLeft()).y());
+    QCOMPARE(list->textElideMode(), Qt::ElideNone);
+    QCOMPARE(list->item(0)->text(), QStringLiteral("返回首页"));
+    QCOMPARE(list->item(1)->text(), QStringLiteral("新建"));
+    QVERIFY(list->item(1)->data(Qt::StatusTipRole).toString().contains(QStringLiteral("Ctrl+N")));
+    for (int i = 0; i < list->count(); ++i)
+    {
+        const auto title = list->item(i)->text();
+        QVERIFY2(!title.contains(QStringLiteral("…")) && !title.contains("..."), qPrintable(title));
+        QVERIFY2(list->fontMetrics().horizontalAdvance(title) + 54 <= list->viewport()->width(),
+                 qPrintable(title));
+    }
+    QVERIFY(list->visualItemRect(list->item(1)).top() >
+            list->visualItemRect(list->item(0)).bottom());
+    QVERIFY(!list->horizontalScrollBar()->isVisible());
+    if (!capture.isEmpty() && width == 1536)
+        QVERIFY(window.grab().save(QDir(capture).filePath(QStringLiteral("展开命令.png"))));
+    QTest::mouseClick(window.findChild<QGraphicsView *>("topicPreview")->viewport(),
+                      Qt::LeftButton);
+    QTRY_VERIFY(!panel->isVisible());
     const int originalWidth = strip->width();
     window.resize(width + 120, 760);
     QTRY_VERIFY(strip->width() > originalWidth);
     window.resize(width, 760);
     QTRY_COMPARE(strip->width(), originalWidth);
-    QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, first.center());
+    QTest::mouseClick(query, Qt::LeftButton);
+    QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier,
+                      list->visualItemRect(list->item(0)).center());
     QCOMPARE(executed.count(), 1);
     QTRY_VERIFY(window.findChild<QWidget *>("homePage")->isVisible());
-    QVERIFY(list->isVisible() && account->isVisible());
+    QVERIFY(!panel->isVisible() && account->isVisible());
+    auto *cover = window.findChild<QLabel *>("homeCurrentPreview");
+    QVERIFY(cover && !cover->pixmap().isNull());
+    QCOMPARE(cover->isVisible(), width >= 760);
+    auto *page = window.findChild<HomePage *>();
+    auto *scroll = page->findChild<QScrollArea *>();
+    auto *nav = page->findChild<QWidget *>("homeNavigation");
+    QTRY_COMPARE(nav->geometry().right() + 1, scroll->geometry().left());
+    QTRY_COMPARE(scroll->viewport()->width(), scroll->widget()->width());
+    if (width == 640)
+    {
+        auto *map = page->findChild<QPushButton *>("homeTemplate_mindmap");
+        auto *fish = page->findChild<QPushButton *>("homeTemplate_fishbone");
+        QTRY_COMPARE(map->y(), fish->y());
+    }
+    if (!capture.isEmpty())
+        QVERIFY(
+            window.grab().save(QDir(capture).filePath(QStringLiteral("首页-%1.png").arg(width))));
 }

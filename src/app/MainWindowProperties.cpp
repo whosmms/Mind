@@ -229,7 +229,7 @@ ColorBox::ColorBox(QWidget *parent, const QString &automaticText) : QComboBox(pa
         addItem(colorSwatch(QColor(color)), QString::fromUtf8(choice.label), color);
     }
     m_pickerRow = count();
-    addItem(QStringLiteral("选择自定义颜色…"));
+    addItem(QStringLiteral("选择自定义颜色"));
     m_previousRow = currentIndex();
     connect(this, &QComboBox::currentIndexChanged, this,
             [this](int index)
@@ -527,7 +527,7 @@ void MainWindow::buildInlineNotes(QVBoxLayout *layout)
     auto *note = new QPlainTextEdit(box);
     note->setObjectName("inlineNote");
     m_properties.note = note;
-    note->setPlaceholderText(QStringLiteral("为主题补充说明…"));
+    note->setPlaceholderText(QStringLiteral("为主题补充说明"));
     note->setMinimumHeight(120);
     note->setMaximumHeight(220);
     column->addWidget(note);
@@ -535,7 +535,7 @@ void MainWindow::buildInlineNotes(QVBoxLayout *layout)
     auto *link = new QLineEdit(box);
     link->setObjectName("inlineLink");
     m_properties.link = link;
-    link->setPlaceholderText(QStringLiteral("https://…"));
+    link->setPlaceholderText(QStringLiteral("输入网址"));
     column->addWidget(link);
     m_properties.noteError = errorLabel(box, "inlineNoteError");
     column->addWidget(m_properties.noteError);

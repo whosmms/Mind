@@ -148,7 +148,6 @@ void fitRibbonGroups(QTabWidget *tabs)
     }
     auto *layout = qobject_cast<QHBoxLayout *>(page->widget()->layout());
     const bool iconOnly = tabs->property("iconOnly").toBool();
-    const bool narrow = tabs->window()->width() < kNarrowRibbonWidth;
     int remaining = page->viewport()->width() - layout->contentsMargins().left() -
                     layout->contentsMargins().right();
     for (int i = 0; i < layout->count(); ++i)
@@ -159,9 +158,7 @@ void fitRibbonGroups(QTabWidget *tabs)
             continue;
         }
         const int width = group->sizeHint().width() + layout->spacing();
-        // 文件命令已有独立入口，窄窗先为主题编辑和历史留空间。
-        const bool visible = !iconOnly || ((!narrow || !group->property("ribbonFiles").toBool()) &&
-                                           width <= remaining);
+        const bool visible = !iconOnly || width <= remaining;
         group->setVisible(visible);
         if (visible)
         {
@@ -265,6 +262,7 @@ void MainWindow::buildEditorChrome()
     auto *tabs = new QTabWidget(shell);
     m_ribbonTabs = tabs;
     tabs->setObjectName("ribbonTabs");
+    tabs->tabBar()->setObjectName("ribbonTabBar");
     tabs->tabBar()->setExpanding(false);
     tabs->tabBar()->setDrawBase(false);
     tabs->setMinimumWidth(0);
@@ -299,7 +297,7 @@ void MainWindow::buildEditorChrome()
     }
     auto commandMenus = categories;
     commandMenus.prepend(qobject_cast<QMenu *>(findChild<QAction *>("newProject")->parent()));
-    auto *findCommand = new QAction(chromeIcon(Glyph::Search), QStringLiteral("查找命令…"), this);
+    auto *findCommand = new QAction(chromeIcon(Glyph::Search), QStringLiteral("查找命令"), this);
     findCommand->setObjectName("showCommandSearch");
     findCommand->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+P")));
     addAction(findCommand);
@@ -362,7 +360,6 @@ void MainWindow::buildEditorChrome()
         auto *box = new QFrame;
         box->setProperty("ribbonGroup", true);
         box->setAccessibleName(title);
-        box->setProperty("ribbonFiles", title == QStringLiteral("文件"));
         auto *column = new QVBoxLayout(box);
         column->setContentsMargins(8, 2, 8, 0);
         column->setSpacing(0);
@@ -381,11 +378,6 @@ void MainWindow::buildEditorChrome()
         layout->insertWidget(layout->count() - 1, box);
     };
     auto *start = page(QStringLiteral("开始"));
-    group(start, QStringLiteral("文件"),
-          {{"newProject", QStringLiteral("新建"), Glyph::File},
-           {"openProject", QStringLiteral("打开"), Glyph::Open},
-           {"saveProject", QStringLiteral("保存"), Glyph::Save},
-           {"exportSheet", QStringLiteral("导出"), Glyph::Export}});
     group(start, QStringLiteral("主题"),
           {{"addChildTopic", QStringLiteral("子主题"), Glyph::Branch},
            {"addSiblingTopic", QStringLiteral("同级"), Glyph::Sibling},
@@ -485,7 +477,7 @@ void MainWindow::buildEditorChrome()
             {{"editNodeTags", QStringLiteral("编辑标签"), Glyph::Tag},
              {"editComments", QStringLiteral("查看批注"), Glyph::Comment}});
     auto *tasks = propertyPage(QStringLiteral("任务"));
-    auto *editPropertyTask = new QAction(QStringLiteral("编辑属性栏任务…"), this);
+    auto *editPropertyTask = new QAction(QStringLiteral("编辑属性栏任务"), this);
     editPropertyTask->setObjectName("editPropertyTask");
     connect(editPropertyTask, &QAction::triggered, this,
             [this]
@@ -606,17 +598,19 @@ void MainWindow::buildEditorChrome()
             pageHeight = qMax(pageHeight, scroll->widget()->sizeHint().height());
         }
     tabs->setMinimumHeight(pageHeight + tabs->tabBar()->sizeHint().height() + 20);
+    QList<QToolButton *> quick;
+    const ToolSpec fileTools[] = {{"newProject", QStringLiteral("新建"), Glyph::File},
+                                  {"openProject", QStringLiteral("打开"), Glyph::Open},
+                                  {"saveProject", QStringLiteral("保存"), Glyph::Save}};
+    for (const auto &spec : fileTools)
+    {
+        quick.append(actionButton(findChild<QAction *>(spec.action), spec.label, spec.icon,
+                                  menuBar(), true));
+    }
     auto *strip = new CommandSearch(
-        menuBar(), commandMenus.first()->menuAction(), account, findCommand,
+        menuBar(), commandMenus.first()->menuAction(), account, findCommand, quick,
         [this, tabs, commandMenus]
         { return availableCommands(tabs, commandMenus, m_recentMenu, m_homeVisible); });
-    for (auto *menu : commandMenus)
-    {
-        menu->installEventFilter(strip);
-        for (auto *child : menu->findChildren<QMenu *>())
-            if (child != m_recentMenu)
-                child->installEventFilter(strip);
-    }
     for (auto *button : tabs->findChildren<QToolButton *>())
         if (auto *action = button->defaultAction())
             connect(action, &QAction::changed, strip, &CommandSearch::requestRefresh,
@@ -742,12 +736,17 @@ void MainWindow::updateEditorChrome()
     enable("addReviewCard", node && tree);
     const auto preview = [](const QString &value)
     { return value.size() > 140 ? value.left(140) + QStringLiteral("…") : value; };
-    text("propertySelection",
-         gantt ? task ? preview(task->title) : QStringLiteral("选择一个任务")
-         : m_multiSelection.size() > 1
-             ? QStringLiteral("已选 %1 个主题 · 样式可批量修改").arg(m_multiSelection.size())
-         : node ? preview(node->title)
-                : QStringLiteral("选择一个主题"));
+    if (auto *title = findChild<QLabel *>("propertySelection"))
+    {
+        const QString selection =
+            gantt ? task ? task->title : QStringLiteral("选择一个任务")
+            : m_multiSelection.size() > 1
+                ? QStringLiteral("已选 %1 个主题 · 样式可批量修改").arg(m_multiSelection.size())
+            : node ? node->title
+                   : QStringLiteral("选择一个主题");
+        title->setText(selection);
+        title->setToolTip(Qt::convertFromPlainText(selection));
+    }
     if (node && !gantt)
     {
         const NodeStyle resolved = NodeItem::resolvedStyle(

@@ -1,4 +1,5 @@
 #include "ui/HomePage.h"
+#include "graphics/ActionIcon.h"
 #include "services/TemplateLibrary.h"
 #include <QDateTime>
 #include <QDir>
@@ -16,6 +17,7 @@
 #include <QResizeEvent>
 #include <QScrollArea>
 #include <QShortcut>
+#include <QStyle>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -115,29 +117,38 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
     auto *nav = new QWidget(this);
+    m_navigation = nav;
     nav->setObjectName("homeNavigation");
     nav->setFixedWidth(164);
     auto *navLayout = new QVBoxLayout(nav);
-    navLayout->setContentsMargins(20, 26, 20, 20);
+    navLayout->setContentsMargins(12, 24, 12, 18);
     auto *brand = new QLabel(QStringLiteral("灵芽思维"), nav);
     brand->setObjectName("homeBrand");
-    navLayout->addWidget(brand);
+    auto *brandRow = new QHBoxLayout;
+    brandRow->setSpacing(5);
+    auto *mark = new QLabel(nav);
+    mark->setPixmap(chromeIcon(Glyph::Leaf).pixmap(QSize(22, 22), devicePixelRatioF()));
+    brandRow->addWidget(mark);
+    brandRow->addWidget(brand);
+    brandRow->addStretch();
+    navLayout->addLayout(brandRow);
     navLayout->addSpacing(28);
     auto *active = new QLabel(QStringLiteral("  首页"), nav);
     active->setObjectName("homeActiveNavigation");
     navLayout->addWidget(active);
     auto *recentNav = new QPushButton(QStringLiteral("最近工程"), nav);
+    recentNav->setObjectName("homeRecentNavigation");
     navLayout->addWidget(recentNav);
     navLayout->addStretch();
     auto *preferences = new QPushButton(QStringLiteral("设置与帮助"), nav);
     preferences->setObjectName("homePreferences");
     navLayout->addWidget(preferences);
     connect(preferences, &QPushButton::clicked, this, &HomePage::preferencesRequested);
-    navLayout->addWidget(new QLabel(QStringLiteral("本地工程 · .lingya"), nav));
     root->addWidget(nav);
     auto *scroll = new QScrollArea(this);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto *main = new QWidget(scroll);
     main->setObjectName("homeWorkspace");
     auto *content = new QVBoxLayout(main);
@@ -147,8 +158,18 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     content->setAlignment(Qt::AlignTop);
     auto *hero = new QWidget(main);
     hero->setObjectName("homeHero");
-    auto *heroLayout = new QVBoxLayout(hero);
-    heroLayout->setContentsMargins(22, 16, 22, 16);
+    auto *coverRow = new QHBoxLayout(hero);
+    coverRow->setContentsMargins(22, 18, 22, 18);
+    coverRow->setSpacing(16);
+    auto *heroLayout = new QVBoxLayout;
+    heroLayout->setSpacing(8);
+    coverRow->addLayout(heroLayout, 1);
+    m_cover = new QLabel(hero);
+    m_cover->setObjectName("homeCurrentPreview");
+    m_cover->setAccessibleName(QStringLiteral("当前工作表预览"));
+    m_cover->setFixedSize(162, 84);
+    m_cover->setAlignment(Qt::AlignCenter);
+    coverRow->addWidget(m_cover);
     auto *projectHeading = new QLabel(QStringLiteral("当前工程"), hero);
     projectHeading->setProperty("secondary", true);
     heroLayout->addWidget(projectHeading);
@@ -172,12 +193,13 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     heroLayout->addLayout(actions);
     content->addWidget(hero);
     auto *heading = new QLabel(QStringLiteral("从模板开始"), main);
+    heading->setObjectName("homeTemplatesHeading");
     heading->setProperty("sectionTitle", true);
     auto *templateHeader = new QHBoxLayout;
     templateHeader->addWidget(heading);
     templateHeader->addStretch();
     auto *gallery = new QPushButton(
-        QStringLiteral("全部 %1 个模板…").arg(TemplateLibrary::entries().size()), main);
+        QStringLiteral("全部 %1 个模板").arg(TemplateLibrary::entries().size()), main);
     gallery->setObjectName("homeTemplateLibrary");
     templateHeader->addWidget(gallery);
     content->addLayout(templateHeader);
@@ -210,13 +232,15 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     recentLayout->setContentsMargins(0, 0, 0, 0);
     auto *recentHeader = new QHBoxLayout;
     auto *recentHeading = new QLabel(QStringLiteral("最近工程"), m_recentSection);
+    recentHeading->setObjectName("homeRecentsHeading");
     recentHeading->setProperty("sectionTitle", true);
     recentHeader->addWidget(recentHeading);
     recentHeader->addStretch();
     m_recentSearch = new QLineEdit(m_recentSection);
     m_recentSearch->setObjectName("homeRecentSearch");
     m_recentSearch->setAccessibleName(QStringLiteral("搜索最近工程"));
-    m_recentSearch->setPlaceholderText(QStringLiteral("搜索工程名或文件夹（Ctrl+F）"));
+    m_recentSearch->setPlaceholderText(QStringLiteral("搜索名称或文件夹"));
+    m_recentSearch->setToolTip(QStringLiteral("搜索最近工程（Ctrl+F）"));
     m_recentSearch->setClearButtonEnabled(true);
     recentHeader->addWidget(m_recentSearch, 2);
     recentLayout->addLayout(recentHeader);
@@ -227,7 +251,10 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     m_recents = new QListWidget(m_recentSection);
     m_recents->setObjectName("homeRecentFiles");
     m_recents->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_recents->setTextElideMode(Qt::ElideRight);
+    m_recents->setTextElideMode(Qt::ElideNone);
+    m_recents->setWordWrap(true);
+    m_recents->setResizeMode(QListView::Adjust);
+    m_recents->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_recents->setIconSize(QSize(92, 44));
     m_recents->setContextMenuPolicy(Qt::CustomContextMenu);
     recentLayout->addWidget(m_recents);
@@ -319,7 +346,6 @@ void HomePage::setRecentFiles(const QVector<QString> &paths, const QStringList &
         item->setData(Qt::UserRole, path);
         item->setData(Qt::UserRole + 1, isPinned);
         item->setToolTip(path);
-        item->setSizeHint(QSize(0, qMax(70, m_recents->fontMetrics().height() * 2 + 8)));
         // 大工程保留通用缩略图。小工程逐项加载，首页打开后再刷新预览。
         if (info.isFile() && info.size() <= 512 * 1024)
         {
@@ -357,7 +383,6 @@ void HomePage::filterRecents()
                            .simplified()
                            .split(' ', Qt::SkipEmptyParts);
     QListWidgetItem *first = nullptr;
-    int visible = 0;
     for (int i = 0; i < m_recents->count(); ++i)
     {
         auto *item = m_recents->item(i);
@@ -367,16 +392,13 @@ void HomePage::filterRecents()
         item->setHidden(!matches);
         if (matches)
         {
-            ++visible;
             if (!first)
                 first = item;
         }
     }
     m_recents->setCurrentItem(first);
-    if (first)
-        m_recents->setFixedHeight(qMin(visible, 3) * first->sizeHint().height() +
-                                  2 * m_recents->frameWidth());
     m_recents->setVisible(first != nullptr);
+    sizeRecentRows();
     m_recentSearch->setVisible(m_recents->count() > 0);
     m_empty->setText(
         m_recents->count()
@@ -385,9 +407,35 @@ void HomePage::filterRecents()
     m_empty->setVisible(!first);
 }
 
-void HomePage::setCurrentTitle(const QString &title)
+void HomePage::sizeRecentRows()
+{
+    const int available = qMax(70, m_recents->width() - m_recents->iconSize().width() - 60);
+    const auto metrics = m_recents->fontMetrics();
+    int height = 2 * m_recents->frameWidth();
+    int visible = 0;
+    for (int i = 0; i < m_recents->count(); ++i)
+    {
+        auto *item = m_recents->item(i);
+        const int textHeight =
+            metrics
+                .boundingRect(QRect(0, 0, available, 10000),
+                              Qt::TextWordWrap | Qt::TextWrapAnywhere, item->text())
+                .height();
+        const int rowHeight = qMax(68, textHeight + 22);
+        if (item->sizeHint().height() != rowHeight)
+            item->setSizeHint(QSize(0, rowHeight));
+        if (!item->isHidden() && ++visible <= 3)
+            height += rowHeight;
+    }
+    if (visible)
+        m_recents->setFixedHeight(qMin(height, 280));
+}
+
+void HomePage::setCurrentTitle(const QString &title, const QIcon &preview)
 {
     m_current->setText(title.trimmed().isEmpty() ? QStringLiteral("未命名导图") : title);
+    m_cover->setPixmap(preview.pixmap(QSize(148, 72), devicePixelRatioF()));
+    m_cover->setVisible(!preview.isNull() && width() >= 760);
 }
 
 void HomePage::setPreviewAccent(const QColor &accent)
@@ -408,7 +456,16 @@ void HomePage::setPreviewAccent(const QColor &accent)
 
 void HomePage::arrangeCards()
 {
-    const int columns = width() >= 1200 ? 4 : (width() >= 680 ? 2 : 1);
+    const auto margins = m_sections->contentsMargins();
+    const int space = width() - m_navigation->width() - margins.left() - margins.right() -
+                      style()->pixelMetric(QStyle::PM_ScrollBarExtent);
+    int cardWidth = 205;
+    for (const auto *button : m_cards)
+        cardWidth = qMax(cardWidth, button->sizeHint().width());
+    const int spacing = m_cardLayout->horizontalSpacing();
+    const int columns = space >= 4 * cardWidth + 3 * spacing ? 4
+                        : space >= 2 * cardWidth + spacing   ? 2
+                                                             : 1;
     if (columns == m_columns)
         return;
     m_columns = columns;
@@ -422,6 +479,14 @@ void HomePage::arrangeCards()
 void HomePage::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
+    const bool compact = width() < 900;
+    m_navigation->setFixedWidth(compact ? 132 : 164);
+    const int margin = compact ? 16 : 32;
+    m_sections->setContentsMargins(margin, compact ? 16 : 26, margin, margin);
+    m_cover->setVisible(!m_cover->pixmap().isNull() && width() >= 760);
     arrangeCards();
+    layout()->activate();
+    if (event->size().width() != event->oldSize().width())
+        QTimer::singleShot(0, this, &HomePage::sizeRecentRows);
 }
 } // namespace lingya

@@ -633,7 +633,7 @@ QSet<ID> MainWindow::branchIds(const TreeSheet &sheet, const ID &id)
 
 void MainWindow::addBranchLearningActions(QMenu &menu, const ID &rootId)
 {
-    menu.addAction(QStringLiteral("复习此分支…"), this,
+    menu.addAction(QStringLiteral("复习此分支"), this,
                    [this, rootId]
                    {
                        const auto *tree = activeTreeSheet();
@@ -642,7 +642,7 @@ void MainWindow::addBranchLearningActions(QMenu &menu, const ID &rootId)
                                                              tree->nodes.value(rootId).title});
                    })
         ->setObjectName("reviewBranch");
-    menu.addAction(QStringLiteral("把分支整理为文字稿…"), this,
+    menu.addAction(QStringLiteral("把分支整理为文字稿"), this,
                    [this, rootId] { createDraftFromBranch(rootId); })
         ->setObjectName("draftFromBranch");
 }
@@ -1264,7 +1264,7 @@ bool MainWindow::handleCanvasContextMenu(QObject *watched, QEvent *event)
                 menu.addAction(chromeIcon(Glyph::Sibling), QStringLiteral("添加同级主题"),
                                [this, nodeId]
                                { beginCanvasTitle(TitleEditKind::Sibling, nodeId); });
-            menu.addAction(chromeIcon(Glyph::Edit), QStringLiteral("重命名 / 编辑…"), this,
+            menu.addAction(chromeIcon(Glyph::Edit), QStringLiteral("重命名 / 编辑"), this,
                            &MainWindow::renameSelectedNode);
             if (tree && m_foldAction->isEnabled())
                 menu.addAction(m_foldAction);
@@ -1304,7 +1304,7 @@ bool MainWindow::handleCanvasContextMenu(QObject *watched, QEvent *event)
         pasteStyle->setObjectName("pasteTopicStyle");
         pasteStyle->setEnabled(m_copiedNodeStyle.has_value());
         if (several)
-            menu.addAction(chromeIcon(Glyph::Style), QStringLiteral("批量调整样式…"),
+            menu.addAction(chromeIcon(Glyph::Style), QStringLiteral("批量调整样式"),
                            [this]
                            {
                                auto *dock = findChild<QDockWidget *>("propertyDock");
@@ -1381,12 +1381,12 @@ bool MainWindow::handleCanvasContextMenu(QObject *watched, QEvent *event)
             {
                 content->addAction(m_propertiesAction);
                 content->addAction(m_tagsAction);
-                content->addAction(QStringLiteral("添加批注…"), this, &MainWindow::editComments);
+                content->addAction(QStringLiteral("添加批注"), this, &MainWindow::editComments);
             }
             else if (auto *properties = findChild<QAction *>("editFlowNode"))
                 content->addAction(properties);
             content
-                ->addAction(QStringLiteral("插入 / 更换节点图片…"),
+                ->addAction(QStringLiteral("插入 / 更换节点图片"),
                             [this, nodeId] { chooseNodeImage(nodeId); })
                 ->setObjectName("insertNodeImage");
             if (const auto *node = selectedCanvasNode(); node && !node->imagePng.isEmpty())
@@ -1412,11 +1412,11 @@ bool MainWindow::handleCanvasContextMenu(QObject *watched, QEvent *event)
         }
     }
     else if (!edgeId.isEmpty() && activeFlowSheet())
-        menu.addAction(QStringLiteral("编辑连线…"), [this, edgeId] { editFlowEdge(edgeId); });
+        menu.addAction(QStringLiteral("编辑连线"), [this, edgeId] { editFlowEdge(edgeId); });
     else if (view != m_view)
     {
         if (!taskId.isEmpty())
-            menu.addAction(QStringLiteral("编辑任务…"), [this, taskId] { editTask(taskId); });
+            menu.addAction(QStringLiteral("编辑任务"), [this, taskId] { editTask(taskId); });
         menu.addAction(QStringLiteral("新建任务"),
                        [this, report]
                        {
@@ -1465,7 +1465,7 @@ bool MainWindow::handleCanvasContextMenu(QObject *watched, QEvent *event)
     if (nodeId.isEmpty())
     {
         menu.addSeparator();
-        menu.addAction(QStringLiteral("在此插入图片…"),
+        menu.addAction(QStringLiteral("在此插入图片"),
                        [this, position] { insertCanvasImage(position); })
             ->setObjectName("insertCanvasImageHere");
     }

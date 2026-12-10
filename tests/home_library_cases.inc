@@ -171,6 +171,8 @@ void TstUi::homeRecentSearchAndDuplicateNames()
     QVERIFY(
         list->item(1)->text().contains(QDir::toNativeSeparators(QStringLiteral("物理/第一周"))));
     QVERIFY(!list->item(2)->text().contains(files.path()));
+    QCOMPARE(list->textElideMode(), Qt::ElideNone);
+    QVERIFY(list->wordWrap());
 
     QSignalSpy opens(&home, &HomePage::recentRequested);
     search->setText(QStringLiteral("物理 课"));
@@ -187,6 +189,15 @@ void TstUi::homeRecentSearchAndDuplicateNames()
     search->clear();
     QVERIFY(list->isVisible() && !empty->isVisible());
     QCOMPARE(list->currentItem(), list->item(0));
+    const QString longTitle = QStringLiteral("跨学期课程设计与知识复盘").repeated(9);
+    home.setRecentFiles({other, files.filePath(longTitle + QStringLiteral(".lingya"))}, {},
+                        [](const QString &) { return QIcon{}; });
+    home.resize(640, 640);
+    QTRY_VERIFY(list->item(1)->sizeHint().height() > list->item(0)->sizeHint().height());
+    QVERIFY(list->item(1)->text().startsWith(longTitle));
+    const int narrowHeight = list->item(1)->sizeHint().height();
+    home.resize(1320, 720);
+    QTRY_VERIFY(list->item(1)->sizeHint().height() < narrowHeight);
     home.setRecentFiles({}, {}, [](const QString &) { return QIcon{}; });
     QVERIFY(empty->isVisible() && !search->isVisible());
     QTRY_VERIFY(gallery->mapTo(&home, QPoint()).y() < empty->mapTo(&home, QPoint()).y());

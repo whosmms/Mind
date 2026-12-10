@@ -446,10 +446,10 @@ void MainWindow::buildOfflineActions(QMenu *viewMenu)
     connect(showAll, &QPushButton::clicked, this, [this] { locateIssue({}, m_selectedTaskId); });
     connect(restoreFilter, &QPushButton::clicked, this, [this] { showGanttView(false); });
     auto *menu = menuBar()->addMenu(QStringLiteral("离线工具"));
-    menu->addAction(QStringLiteral("编辑所选任务…"), this, [this] { editTask(m_selectedTaskId); })
+    menu->addAction(QStringLiteral("编辑所选任务"), this, [this] { editTask(m_selectedTaskId); })
         ->setObjectName("editTaskProperties");
     auto *newTask = menu->addAction(
-        QStringLiteral("新增独立任务…"), this,
+        QStringLiteral("新增独立任务"), this,
         [this]
         {
             bool ok = false;
@@ -511,7 +511,7 @@ void MainWindow::buildOfflineActions(QMenu *viewMenu)
                                          5000);
         });
     addCard->setObjectName("addReviewCard");
-    menu->addAction(QStringLiteral("复习卡片…"), this, [this] { manageReviewCards(); })
+    menu->addAction(QStringLiteral("复习卡片"), this, [this] { manageReviewCards(); })
         ->setObjectName("showReviewCards");
 
     auto *issuesDock = new QDockWidget(QStringLiteral("检查助手"), this);
@@ -796,7 +796,7 @@ void MainWindow::editTask(ID taskId)
     auto *unlink = buttons->addButton(QStringLiteral("解除关联"), QDialogButtonBox::ActionRole);
     unlink->setObjectName("unlinkTask");
     unlink->setEnabled(initial.source.has_value());
-    auto *remove = buttons->addButton(QStringLiteral("删除任务…"), QDialogButtonBox::ActionRole);
+    auto *remove = buttons->addButton(QStringLiteral("删除任务"), QDialogButtonBox::ActionRole);
     remove->setObjectName("removeTask");
     connect(unlink, &QPushButton::clicked, &dialog,
             [&, this]
@@ -929,7 +929,7 @@ void MainWindow::manageReviewCards(ID cardId, std::optional<ReviewScope> scope)
     layout->addWidget(list, 1);
     auto *sourceActions = new QHBoxLayout;
     sourceActions->addWidget(new QLabel(QStringLiteral("选中卡片"), &dialog));
-    auto *compare = new QPushButton(QStringLiteral("对照来源…"), &dialog);
+    auto *compare = new QPushButton(QStringLiteral("对照来源"), &dialog);
     compare->setObjectName("compareReviewSource");
     auto *locate = new QPushButton(QStringLiteral("返回原主题"), &dialog);
     locate->setObjectName("locateReviewSource");
@@ -952,7 +952,7 @@ void MainWindow::manageReviewCards(ID cardId, std::optional<ReviewScope> scope)
     auto *start = new QPushButton(QStringLiteral("练习当前筛选"), &dialog);
     start->setObjectName("startReview");
     auto *pick = new QPushButton(
-        scope ? QStringLiteral("从此分支选取…") : QStringLiteral("从导图选取…"), &dialog);
+        scope ? QStringLiteral("从此分支选取") : QStringLiteral("从导图选取"), &dialog);
     pick->setObjectName("pickReviewTopics");
     auto *reviewActions = new QHBoxLayout;
     reviewActions->addWidget(pick);
