@@ -15,6 +15,7 @@
 |---|---|---|---|---|---|
 | Qt 6 | **6.8.3**（win64_mingw，2026-10-24三机复现后冻结） | Qt官方安装器/官方存档 | **LGPL-3.0-only**（动态链接；Qt 同时提供 GPL-2.0/GPL-3.0 与商业许可，本项目选 LGPL-3.0-only） | 全部界面、数据与网络基础 | 随包提供LGPL-3.0许可全文、来源说明与源码获取方式；保留动态链接，不静态编译Qt |
 | Qt 模块：Core / Gui / Widgets / Network / Svg / Test | 随 Qt 6.8.3 | 同上 | 同上 | `lingya_appcore` 动态链接 Network 与 Svg，Test 供自动测试使用。Svg 由 H059 的 `QSvgGenerator` 写文件，随包部署 Qt6Svg.dll | 同上，另附 QtSvg 的 XSVG 原始归属 |
+| Qt SQL 与 SQLite 驱动 | 随 Qt 6.8.3 | 冻结 Qt Kit 的 Qtbase | Qt LGPL-3.0-only，SQLite 公共领域 | 本机同步绑定与持久发送队列 | 随包部署 `Qt6Sql.dll` 及 `sqldrivers/qsqlite.dll`，SQLite 原始归属见 `packaging/third-party/qtbase/src/3rdparty/sqlite` |
 | zlib | 1.2.13（MinGW 13.1.0 自带静态库） | Qt 配套 MinGW 的目标目录 | zlib License | 解压 XMind 的 DEFLATE 条目并核对 CRC | 附原始 zlib 许可文本 |
 | MinGW 64位（Qt官方配套） | **13.1.0**（`D:\Qt\Tools\mingw1310_64`） | Qt官方安装器 | GPL+运行时例外 | 编译与调试工具链 | 开发工具，不随应用分发；部署运行库经windeployqt收集 |
 | **MinGW运行时** `libgcc_s_seh-1.dll`、`libstdc++-6.dll` | 随MinGW 13.1.0 | 同上 | GPL-3.0-or-later **WITH GCC Runtime Library Exception 3.1** | 应用运行必需 | **随包分发**；运行时例外已覆盖二进制分发义务，文本见 `D:\Qt\Tools\mingw1310_64\licenses\gcc\COPYING.RUNTIME` |

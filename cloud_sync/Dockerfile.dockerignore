@@ -1,0 +1,11 @@
+**
+!CMakeLists.txt
+!src/
+!src/**
+!tools/
+!tools/validate_project.cpp
+!cloud_sync/
+!cloud_sync/*.py
+!cloud_sync/requirements.txt
+!cloud_sync/migrations/
+!cloud_sync/migrations/*.sql

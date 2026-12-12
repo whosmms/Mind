@@ -58,6 +58,7 @@ void MainWindow::buildHomePage()
     connect(m_homePage, &HomePage::templateGalleryRequested, this,
             [this] { showTemplates(false); });
     connect(m_homePage, &HomePage::openRequested, this, &MainWindow::openProject);
+    connect(m_homePage, &HomePage::cloudRequested, this, &MainWindow::showCloudProjects);
     connect(m_homePage, &HomePage::recentRequested, this, &MainWindow::openRecentFile);
     connect(m_homePage, &HomePage::removeRecentRequested, this,
             [this](const QString &path)
@@ -120,6 +121,7 @@ void MainWindow::showHomePage()
             if (name.isEmpty() || name == "showHomePage" || name == "newProject" ||
                 name == "openProject" || name == "importMindMap" || name == "saveProject" ||
                 name == "showPreferences" || name == "showCommandSearch" ||
+                name == "showCloudProjects" || name == "configureCloudSync" ||
                 sproutActions.contains(action) || name == "onlineAccount" ||
                 name == "onlineAccountSettings")
                 continue;

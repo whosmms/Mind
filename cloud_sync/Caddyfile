@@ -1,0 +1,9 @@
+{
+    admin off
+    auto_https off
+}
+
+https://{$SYNC_DOMAIN} {
+    tls /run/certs/fullchain.pem /run/certs/privkey.pem
+    reverse_proxy sync-api:8000
+}

@@ -20,6 +20,12 @@ git -C $repo diff --quiet $verified.sourceCommit HEAD -- @critical
 if ($LASTEXITCODE -ne 0) { throw '验证后产品源码发生变化，需先重新验证' }
 git -C $repo diff --quiet HEAD -- @critical
 if ($LASTEXITCODE -ne 0) { throw '存在未冻结的产品源码修改' }
+$requiredRuntime = Get-Content -LiteralPath (Join-Path $repo 'packaging/runtime-files.txt')
+foreach ($relative in $requiredRuntime) {
+    if ($relative -and ($relative -notin @($manifest.files.path -replace '\\','/'))) {
+        throw ('候选清单缺少运行文件：' + $relative)
+    }
+}
 foreach ($entry in $manifest.files) {
     $relative = $entry.path.Replace('\','/')
     if ($relative -match '(^/|:|(^|/)\.\.(/|$))') { throw '运行文件清单路径越界' }

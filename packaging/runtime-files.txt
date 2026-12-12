@@ -5,6 +5,7 @@ lingya.exe
 Qt6Core.dll
 Qt6Gui.dll
 Qt6Network.dll
+Qt6Sql.dll
 Qt6Svg.dll
 Qt6Widgets.dll
 generic/qtuiotouchplugin.dll
@@ -13,6 +14,7 @@ imageformats/qico.dll
 imageformats/qjpeg.dll
 networkinformation/qnetworklistmanager.dll
 platforms/qwindows.dll
+sqldrivers/qsqlite.dll
 styles/qmodernwindowsstyle.dll
 tls/qcertonlybackend.dll
 tls/qschannelbackend.dll

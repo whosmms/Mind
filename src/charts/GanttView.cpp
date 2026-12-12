@@ -118,6 +118,13 @@ void GanttView::drawForeground(QPainter *painter, const QRectF &)
                     Qt::IgnoreAspectRatio);
 }
 
+bool GanttView::isDateAxisAt(const QPoint &viewportPoint) const
+{
+    const qreal top = qMax(0.0, mapToScene(viewport()->rect().topLeft()).y());
+    const qreal y = mapToScene(viewportPoint).y();
+    return m_rangeStart.isValid() && y >= top && y < top + kAxisHeight;
+}
+
 void GanttView::setTasks(const QVector<Task>& tasks) {
     m_tasks = tasks;
     rebuild();
@@ -366,6 +373,10 @@ void GanttView::drawImages()
 }
 
 void GanttView::mousePressEvent(QMouseEvent* event) {
+    if (isDateAxisAt(event->pos())) {
+        event->accept();
+        return;
+    }
     if (event->button() != Qt::LeftButton || !m_rangeStart.isValid()) {
         QGraphicsView::mousePressEvent(event);
         return;

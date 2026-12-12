@@ -14,6 +14,7 @@ struct Reply
     QByteArray body = "{}";
     QNetworkReply::NetworkError error = QNetworkReply::NoError;
     int delay = 0;
+    QList<QPair<QByteArray, QByteArray>> headers;
 };
 class Response : public QNetworkReply
 {
@@ -24,6 +25,8 @@ class Response : public QNetworkReply
         setRequest(req);
         setUrl(req.url());
         setAttribute(QNetworkRequest::HttpStatusCodeAttribute, value.status);
+        for (const auto &header : value.headers)
+            setRawHeader(header.first, header.second);
         open(QIODevice::ReadOnly | QIODevice::Unbuffered);
         QTimer::singleShot(value.delay, this,
                            [this, value]
@@ -76,6 +79,7 @@ class Network : public QNetworkAccessManager
         Operation operation;
         QNetworkRequest request;
         QJsonObject body;
+        QByteArray bytes;
     };
     QList<Reply> replies;
     QList<Sent> sent;
@@ -84,9 +88,8 @@ class Network : public QNetworkAccessManager
     QNetworkReply *createRequest(Operation op, const QNetworkRequest &req,
                                  QIODevice *outgoing = nullptr) override
     {
-        sent.append(
-            {op, req,
-             QJsonDocument::fromJson(outgoing ? outgoing->readAll() : QByteArray()).object()});
+        const auto bytes = outgoing ? outgoing->readAll() : QByteArray();
+        sent.append({op, req, QJsonDocument::fromJson(bytes).object(), bytes});
         Reply reply = replies.isEmpty() ? Reply{500, "{}"} : replies.takeFirst();
         return new Response(req, reply, this);
     }

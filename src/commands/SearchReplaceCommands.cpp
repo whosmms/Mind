@@ -149,6 +149,10 @@ SearchReplaceCommands::preview(const QString &input, const QString &replacement,
             continue;
         if (source && source->title != *title)
         {
+            if (!sheetScope.isEmpty() && task.source->sheetId != sheetScope)
+                return AppError{"INVALID_ARGUMENT",
+                                QStringLiteral("替换关联任务会同时改动另一张表的来源主题。请取消"
+                                               "「仅当前工作表」，或在来源工作表执行替换。")};
             if (!record(QStringLiteral("关联主题"), source->title, *title))
                 return tooLarge;
             plan.m_nodes[source->id].title = std::move(title);

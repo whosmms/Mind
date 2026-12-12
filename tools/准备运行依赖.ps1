@@ -88,7 +88,11 @@ foreach ($deployConfig in $deployConfigs) {
             }
         }
     }
-    foreach ($deployRequired in @("Qt6Core${deploySuffix}.dll", "Qt6Gui${deploySuffix}.dll", "Qt6Widgets${deploySuffix}.dll", "Qt6Svg${deploySuffix}.dll", "platforms\qwindows${deploySuffix}.dll")) {
+    $deploySql = Join-Path $deployDirectory 'sqldrivers'
+    New-Item -ItemType Directory -Path $deploySql -Force | Out-Null
+    $deploySqlName = "qsqlite${deploySuffix}.dll"
+    Copy-Item -LiteralPath (Join-Path $env:QT_KIT_DIR "plugins\sqldrivers\$deploySqlName") -Destination $deploySql -Force
+    foreach ($deployRequired in @("Qt6Core${deploySuffix}.dll", "Qt6Gui${deploySuffix}.dll", "Qt6Widgets${deploySuffix}.dll", "Qt6Svg${deploySuffix}.dll", "Qt6Sql${deploySuffix}.dll", "sqldrivers\$deploySqlName", "platforms\qwindows${deploySuffix}.dll")) {
         if (-not (Test-Path -LiteralPath (Join-Path $deployDirectory $deployRequired) -PathType Leaf)) {
             throw "部署后仍缺少必要文件：$deployRequired"
         }    }

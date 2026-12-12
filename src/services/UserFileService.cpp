@@ -42,7 +42,8 @@ QString userDir(const QString &root, const QString &userName)
 }
 
 std::variant<QString, AppError> saveOwned(const QString &root, const QString &userName,
-                                          const QString &name, const Project &project)
+                                          const QString &name, const Project &project,
+                                          const FileService::BeforeSave &beforeSave)
 {
     if (root.isEmpty() || !LocalNameRules::validComponent(userName.trimmed()))
         return AppError{"INVALID_ARGUMENT", QStringLiteral("保存需要有效的账号与目录")};
@@ -53,7 +54,7 @@ std::variant<QString, AppError> saveOwned(const QString &root, const QString &us
     if (!QDir().mkpath(userDir(root, userName)))
         return AppError{"FILE_WRITE_FAILED", QStringLiteral("无法创建用户文件目录")};
     const QString path = ownedPath(root, userName, cleaned);
-    const auto saved = FileService::save(path, project);
+    const auto saved = FileService::save(path, project, beforeSave);
     if (std::holds_alternative<AppError>(saved))
         return std::get<AppError>(saved);
     return path;

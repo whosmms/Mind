@@ -110,7 +110,8 @@ std::variant<bool, AppError> checkExternalModification(const QString& path,
 
 }  // namespace
 
-std::variant<qint64, AppError> save(const QString& path, const Project& project) {
+std::variant<qint64, AppError> save(const QString& path, const Project& project,
+                                    const BeforeSave &beforeSave) {
     if (path.isEmpty()) return AppError{"INVALID_ARGUMENT", "保存路径为空"};
 
     // 先校验再写出，不把非法工程写盘（规范§8）
@@ -145,6 +146,8 @@ std::variant<qint64, AppError> save(const QString& path, const Project& project)
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly))
         return AppError{"FILE_WRITE_FAILED", "无法写入文件：" + file.errorString()};
+    if (beforeSave)
+        beforeSave(info.absoluteFilePath(), bytes);
     const qint64 written = file.write(bytes);
     if (written != bytes.size()) {
         file.cancelWriting();
@@ -156,11 +159,11 @@ std::variant<qint64, AppError> save(const QString& path, const Project& project)
 }
 
 std::variant<qint64, AppError> save(const QString& path, const Project& project,
-                                    const FileStamp& expectedStamp) {
+                                    const FileStamp& expectedStamp, const BeforeSave &beforeSave) {
     // 覆盖已加载文件：先做外部修改检测，再走统一保存流程（§11.3）
     const auto unchanged = checkExternalModification(path, expectedStamp);
     if (std::holds_alternative<AppError>(unchanged)) return std::get<AppError>(unchanged);
-    return save(path, project);
+    return save(path, project, beforeSave);
 }
 
 std::variant<Project, AppError> load(const QString& path) {
@@ -172,8 +175,15 @@ std::variant<Project, AppError> load(const QString& path) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         return AppError{"FILE_READ_FAILED", "无法读取文件：" + file.errorString()};
-    const QByteArray bytes = file.readAll();
+    const QByteArray bytes = file.read(Limits::kMaxFileBytes + 1);
+    if (file.error() != QFile::NoError)
+        return AppError{"FILE_READ_FAILED", QStringLiteral("无法读取文件：") + file.errorString()};
+    return decode(bytes);
+}
 
+std::variant<Project, AppError> decode(const QByteArray &bytes) {
+    if (bytes.size() > Limits::kMaxFileBytes)
+        return AppError{"LIMIT_EXCEEDED", QStringLiteral("文件超过10MiB上限，已拒绝加载")};
     const auto parsed = ProjectJson::fromBytes(bytes);
     if (std::holds_alternative<AppError>(parsed)) return std::get<AppError>(parsed);
 

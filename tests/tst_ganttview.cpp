@@ -39,6 +39,7 @@ private slots:
   void rowForTaskMatchesTableOrder();
   void unscheduledListShowsTasks();
   void dragFilledBarMovesWholeBar();
+  void pinnedDateAxisDoesNotDragCoveredTask();
   void dragStartEdgeResizesStart();
   void resizingPreviewsDatesWithoutEditing_data();
   void resizingPreviewsDatesWithoutEditing();
@@ -415,6 +416,30 @@ void TstGanttView::dragFilledBarMovesWholeBar() {
     QCOMPARE(spy.at(0).at(1).toDate(), QDate(2026, 1, 8));
     QCOMPARE(spy.at(0).at(2).toDate(), QDate(2026, 1, 12));
     QCOMPARE(barItemFor(view, QStringLiteral("已完成"))->pos().x(), qreal(0));   // 松开后回到模型状态
+}
+
+void TstGanttView::pinnedDateAxisDoesNotDragCoveredTask()
+{
+    GanttView view;
+    view.resize(420, 160);
+    QVector<Task> tasks;
+    for (int index = 0; index < 20; ++index)
+        tasks.append(makeTask(QString::number(index), QDate(2026, 1, 5), QDate(2026, 1, 11)));
+    view.setTasks(tasks);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    const auto *bar = barItemFor(view, "3");
+    QVERIFY(bar);
+    const auto center = bar->sceneBoundingRect().center();
+    view.verticalScrollBar()->setValue(qRound(center.y()) - 15);
+    const auto press = view.mapFromScene(center);
+    QVERIFY(view.isDateAxisAt(press));
+    QSignalSpy edits(&view, &GanttView::taskDatesEdited);
+    const auto release = press + QPoint(2 * view.pixelsPerDay(), 0);
+    QTest::mousePress(view.viewport(), Qt::LeftButton, Qt::NoModifier, press);
+    QTest::mouseMove(view.viewport(), release);
+    QTest::mouseRelease(view.viewport(), Qt::LeftButton, Qt::NoModifier, release);
+    QCOMPARE(edits.size(), 0);
 }
 
 void TstGanttView::dragStartEdgeResizesStart() {

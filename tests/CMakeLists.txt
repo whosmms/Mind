@@ -82,6 +82,7 @@ add_executable(tst_ui tst_ui.cpp
     ${CMAKE_SOURCE_DIR}/src/app/MainWindow.cpp
     ${CMAKE_SOURCE_DIR}/src/app/MainWindowChrome.cpp
     ${CMAKE_SOURCE_DIR}/src/app/MainWindowHome.cpp
+    ${CMAKE_SOURCE_DIR}/src/app/MainWindowSync.cpp
     ${CMAKE_SOURCE_DIR}/src/app/MainWindowProperties.cpp
     ${CMAKE_SOURCE_DIR}/src/app/MainWindowExport.cpp
     ${CMAKE_SOURCE_DIR}/src/app/MainWindowPresentation.cpp
@@ -184,6 +185,16 @@ add_test(NAME tst_canvas COMMAND tst_canvas)
 add_executable(tst_onlineauth tst_onlineauth.cpp ${CMAKE_SOURCE_DIR}/resources/resources.qrc)
 target_link_libraries(tst_onlineauth PRIVATE lingya_appcore Qt6::Test Qt6::Widgets Qt6::Network)
 add_test(NAME tst_onlineauth COMMAND tst_onlineauth)
+
+add_executable(tst_sync tst_sync.cpp)
+target_link_libraries(tst_sync PRIVATE lingya_appcore Qt6::Test)
+if(WIN32)
+    add_custom_command(TARGET tst_sync POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/sqldrivers"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:Qt6::QSQLiteDriverPlugin>" "${CMAKE_BINARY_DIR}/sqldrivers")
+endif()
+add_test(NAME tst_sync COMMAND tst_sync)
 
 # 统一以 offscreen 跑 ctest（规范§19.1：自动测试不得在开发机桌面弹窗）。
 # 用例只被平台插件拖住时，表现是弹模态「no Qt platform plugin」框并挂死，命令行里看不到任何输出；

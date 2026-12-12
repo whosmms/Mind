@@ -1,10 +1,12 @@
 #pragma once
 #include "ai/SecretStore.h"
 #include <QJsonObject>
+#include <QDeadlineTimer>
 #include <QNetworkAccessManager>
 #include <QPointer>
 #include <QTimer>
 #include <functional>
+#include <optional>
 
 namespace lingya
 {
@@ -49,6 +51,14 @@ class OnlineAuthService : public QObject
     }
     QString localUserId() const;
     QString localFilesRoot() const;
+    struct SyncAccess
+    {
+        QString issuer, user;
+        QByteArray bearer;
+        quint64 session;
+    };
+    std::optional<SyncAccess> syncAccess() const;
+    bool refreshForSync();
     void login(const QString &email, const QString &password, bool remember);
     void signUp(const QString &email, const QString &password);
     void confirmSignUp(const QString &email, const QString &code, bool remember);
@@ -70,7 +80,8 @@ class OnlineAuthService : public QObject
     void request(const QString &path, const QJsonObject &body, Completion done,
                  const QString &bearer = {}, bool put = false);
     bool checkInput(const QString &email, const QString &password = {}, bool checkPassword = false);
-    bool acceptSession(const QJsonObject &data, bool remember, const QString &expectedEmail = {});
+    bool acceptSession(const QJsonObject &data, bool remember, const QString &expectedEmail = {},
+                       bool renewing = false);
     void clearSession(bool forget);
     QString m_root;
     Config m_config;
@@ -80,6 +91,8 @@ class OnlineAuthService : public QObject
     bool m_injectedStore = false;
     bool m_remember = false;
     QString m_access, m_refresh, m_userId, m_email;
+    QDeadlineTimer m_accessExpiry;
+    quint64 m_session = 0;
     QTimer m_refreshTimer;
     int m_timeoutMs;
 };

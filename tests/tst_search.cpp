@@ -18,7 +18,36 @@ class TstSearch : public QObject
     void batchReplacementIsOneTransaction();
     void replacementRejectsOversizeAndStalePlans();
     void selectedTaskSynchronizesLegacyTitles();
+    void scopeProtectsLinkedTopicOnAnotherSheet();
 };
+void TstSearch::scopeProtectsLinkedTopicOnAnotherSheet()
+{
+    auto project = ProjectFactory::createMindmap("Alpha");
+    auto &tree = std::get<TreeSheet>(project.sheets.first());
+    const auto sheetId = tree.id;
+    const auto root = tree.rootId;
+    tree.nodes[root].title = "Alpha";
+    const auto gantt = ProjectFactory::createGantt("Schedule");
+    project.sheets.append(gantt.sheets.first());
+    ProjectDocument document;
+    document.replaceProject(project);
+    CommandService service(&document);
+    QVERIFY(std::holds_alternative<ID>(TaskCommands(&service, &document).linkTask(sheetId, root)));
+    const auto results = SearchService::find(document.project(), "Alpha", 200, gantt.activeSheetId);
+    QCOMPARE(results.total, 1);
+    SearchReplaceCommands command(&service, &document);
+    QVERIFY(std::holds_alternative<AppError>(
+        command.preview("Alpha", "Beta", nullptr, gantt.activeSheetId)));
+    QVERIFY(std::holds_alternative<AppError>(
+        command.preview("Alpha", "Beta", &results.matches.first(), gantt.activeSheetId)));
+    const auto unrestricted = command.preview("Alpha", "Beta");
+    QVERIFY(std::holds_alternative<SearchReplaceCommands::Plan>(unrestricted));
+    QVERIFY(std::holds_alternative<bool>(command.apply(std::get<SearchReplaceCommands::Plan>(unrestricted))));
+    QCOMPARE(document.project().tasks.first().title, QStringLiteral("Beta"));
+    QCOMPARE(std::get<TreeSheet>(document.project().sheets.first()).nodes.value(root).title,
+             QStringLiteral("Beta"));
+}
+
 void TstSearch::findsCollapsedNotesAndTasks()
 {
     auto project = ProjectFactory::createMindmap("检索");

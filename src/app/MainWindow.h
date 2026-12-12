@@ -41,6 +41,7 @@ class ProjectDocument;
 class RecoveryDialog;
 class LoginDialog;
 class OnlineAuthService;
+class SyncService;
 class UserFilesDialog;
 class TaskTableModel;
 class IssuePanel;
@@ -214,6 +215,12 @@ private:
     void showTemplates(bool insertSheet);
     void showVersionHistory();
     void recordSavedVersion(const QString &path);
+    bool syncSaveTargetAllowed(const QString &path);
+    void finishFormalSave(const QString &path, const QString &syncError);
+    void configureCloudSync();
+    void enableCloudSync();
+    void showCloudProjects();
+    QString cloudStatus();
     void chooseNodeImage(const ID &nodeId);
     void insertCanvasImage(const QPointF &position);
     QVector<CanvasImage> activeImages() const;
@@ -405,6 +412,8 @@ private:
     RecoveryDialog* m_recoveryDialog = nullptr;   // 启动预览对话框（同一时刻至多一个）
     QString m_sessionRoot;                  // 会话根目录（账号库+users/；测试可注入）
     OnlineAuthService *m_onlineAuth = nullptr;
+    SyncService *m_sync = nullptr;
+    QString m_syncSaveError;
     bool m_onlineSession = false;
     QAction *m_onlineAccountAction = nullptr;
     QString m_sessionUser;                  // 当前登录用户名；空=未登录（行为维持现状）

@@ -13,7 +13,12 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
 # Qt模块仅启用规范§5.1列出的集合；M5真实联网需要Network
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Widgets Network Svg Test)
+option(LINGYA_VALIDATOR_ONLY "仅构建同步服务的严格工程校验器" OFF)
+if(LINGYA_VALIDATOR_ONLY)
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui)
+else()
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Core Widgets Network Svg Sql Test)
+endif()
 set(ZLIB_USE_STATIC_LIBS ON)
 if(MINGW AND NOT DEFINED ZLIB_ROOT AND NOT DEFINED ENV{ZLIB_ROOT})
     # 冻结 MinGW 将 libz.a 放在编译器的目标目录，而非 Qt Kit 中。
@@ -80,6 +85,12 @@ if(MSVC)
     target_compile_options(lingya_core PUBLIC /utf-8)
 endif()
 
+add_executable(lingya_sync_check tools/validate_project.cpp)
+target_link_libraries(lingya_sync_check PRIVATE lingya_core)
+if(LINGYA_VALIDATOR_ONLY)
+    return()
+endif()
+
 # 应用支持层：唯一文档、命令历史与AI契约（QUndoStack需要Qt Widgets）
 add_library(lingya_appcore STATIC
     src/document/ProjectDocument.h
@@ -112,6 +123,9 @@ add_library(lingya_appcore STATIC
     src/commands/DraftCommands.cpp
     src/services/OnlineAuthService.h
     src/services/OnlineAuthService.cpp
+    src/services/SyncStore.cpp
+    src/services/SyncService.h
+    src/services/SyncService.cpp
     src/app/OnlineAccountDialog.h
     src/app/OnlineAccountDialog.cpp
     src/services/ExportService.h
@@ -152,7 +166,7 @@ add_library(lingya_appcore STATIC
     src/ui/TemplateGallery.h
     src/ui/TemplateGallery.cpp
 )
-target_link_libraries(lingya_appcore PUBLIC lingya_core Qt6::Core Qt6::Widgets Qt6::Network
+target_link_libraries(lingya_appcore PUBLIC lingya_core Qt6::Core Qt6::Widgets Qt6::Network Qt6::Sql
     PRIVATE Qt6::Svg)
 if(WIN32)
     # SecretStore 使用 Windows 凭据管理器（CredWriteW/CredReadW/CredDeleteW）
@@ -169,6 +183,7 @@ add_executable(lingya
     src/app/MainWindow.cpp
     src/app/MainWindowChrome.cpp
     src/app/MainWindowHome.cpp
+    src/app/MainWindowSync.cpp
     src/app/MainWindowProperties.cpp
     src/app/MainWindowExport.cpp
     src/app/MainWindowPresentation.cpp

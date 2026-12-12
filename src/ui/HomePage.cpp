@@ -139,6 +139,10 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     auto *recentNav = new QPushButton(QStringLiteral("最近工程"), nav);
     recentNav->setObjectName("homeRecentNavigation");
     navLayout->addWidget(recentNav);
+    auto *cloud = new QPushButton(QStringLiteral("云端工程"), nav);
+    cloud->setObjectName("homeCloudProjects");
+    navLayout->addWidget(cloud);
+    connect(cloud, &QPushButton::clicked, this, &HomePage::cloudRequested);
     navLayout->addStretch();
     auto *preferences = new QPushButton(QStringLiteral("设置与帮助"), nav);
     preferences->setObjectName("homePreferences");

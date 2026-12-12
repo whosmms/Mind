@@ -3,6 +3,7 @@
 #include <QDateTime>
 #include <QString>
 #include <variant>
+#include <functional>
 #include "domain/Domain.h"
 
 namespace lingya {
@@ -28,18 +29,22 @@ std::variant<FileStamp, AppError> stamp(const QString& path);
 //       QSaveFile同目录临时文件+原子替换；显式关闭directWriteFallback。
 //       首次保存（目标不存在）无旧内容可备份；覆盖已有文件时必有备份（2026-10-24按乙指示统一规则）。
 // 成功返回savedRevision；任何失败保持调用方脏状态，返回AppError。
-std::variant<qint64, AppError> save(const QString& path, const Project& project);
+using BeforeSave = std::function<void(const QString &, const QByteArray &)>;
+std::variant<qint64, AppError> save(const QString& path, const Project& project,
+                                    const BeforeSave &beforeSave = {});
 
 // 带外部修改检测的保存（§11.3）：覆盖已加载文件前，将磁盘当前戳与expectedStamp比对，
 // 不一致返回EXTERNAL_MODIFICATION、不写入、保留磁盘上的外部内容；一致则按上述流程保存。
 // 另存到新路径不适用本重载（无外部覆盖风险）。
 std::variant<qint64, AppError> save(const QString& path, const Project& project,
-                                    const FileStamp& expectedStamp);
+                                    const FileStamp& expectedStamp,
+                                    const BeforeSave &beforeSave = {});
 
 // 读取：体积检查 → QJsonDocument解析 → ProjectJson严格字段校验 →
 //       ProjectValidator引用与业务规则校验；全部通过才返回Project（规范§8）。
 // 坏文件不覆盖当前工作，由调用方保持原工程不变（R04）。
 std::variant<Project, AppError> load(const QString& path);
+std::variant<Project, AppError> decode(const QByteArray &bytes);
 
 struct SavedVersion
 {

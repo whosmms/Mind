@@ -1,5 +1,6 @@
 #pragma once
 #include "domain/Domain.h"
+#include "services/FileService.h"
 #include <QDateTime>
 #include <QString>
 #include <QVector>
@@ -32,7 +33,8 @@ QString userDir(const QString &root, const QString &userName);
 // 落盘经FileService::save（校验+备份+原子写），成功返回完整路径。
 // 同名已有文件按正式保存语义覆盖（覆盖前FileService自动备份旧内容）
 std::variant<QString, AppError> saveOwned(const QString &root, const QString &userName,
-                                          const QString &name, const Project &project);
+                                          const QString &name, const Project &project,
+                                          const FileService::BeforeSave &beforeSave = {});
 
 // 我的文件列表：该用户目录下的*.lingya，按修改时间新→旧（相同时间按名称）
 QVector<OwnedFileInfo> listOwned(const QString &root, const QString &userName);

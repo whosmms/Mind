@@ -1,0 +1,119 @@
+name: lingya-course
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  postgres:
+    image: ${LINGYA_POSTGRES_IMAGE:?填写已验证的 PostgreSQL 镜像版本}
+    mem_limit: 512m
+    cpus: 1.0
+    logging: *logging
+    restart: unless-stopped
+    command: [postgres, -c, shared_buffers=128MB, -c, max_connections=20]
+    environment:
+      POSTGRES_DB: lingya
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes:
+      - type: bind
+        source: ${LINGYA_DB_DATA:?填写已挂载数据盘上的数据库目录}
+        target: /var/lib/postgresql/data
+        bind:
+          create_host_path: false
+    networks: [database]
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -d, lingya]
+      interval: 10s
+      timeout: 3s
+      retries: 8
+
+  migrate:
+    profiles: [migration]
+    image: ${LINGYA_API_IMAGE:?填写已验证的同步服务镜像版本}
+    mem_limit: 128m
+    cpus: 0.5
+    logging: *logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: [python, -m, cloud_sync.migrate]
+    environment:
+      MIGRATION_DATABASE_URL_FILE: /run/secrets/migration_dsn
+      API_DB_PASSWORD_FILE: /run/secrets/api_db_password
+      BACKUP_DB_PASSWORD_FILE: /run/secrets/backup_db_password
+    secrets: [migration_dsn, api_db_password, backup_db_password]
+    networks: [database]
+
+  sync-api:
+    image: ${LINGYA_API_IMAGE:?填写已验证的同步服务镜像版本}
+    mem_limit: 256m
+    cpus: 0.75
+    logging: *logging
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL_FILE: /run/secrets/runtime_dsn
+      SUPABASE_URL: ${LINGYA_SUPABASE_URL:?填写 Supabase 项目源站}
+      VERSION_LIMIT: ${LINGYA_VERSION_LIMIT:-30}
+      OWNER_BYTES_LIMIT: ${LINGYA_OWNER_BYTES_LIMIT:-536870912}
+    secrets: [runtime_dsn]
+    networks: [application, database]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
+  caddy:
+    profiles: [public-https]
+    image: ${LINGYA_CADDY_IMAGE:-caddy:2.10.2}
+    mem_limit: 96m
+    cpus: 0.35
+    logging: *logging
+    restart: unless-stopped
+    depends_on:
+      sync-api:
+        condition: service_healthy
+    environment:
+      SYNC_DOMAIN: ${LINGYA_SYNC_DOMAIN:-sync.invalid}
+    ports:
+      - target: 443
+        published: "443"
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: ./Caddyfile
+        target: /etc/caddy/Caddyfile
+        read_only: true
+      - type: bind
+        source: ${LINGYA_CERTS_DIRECTORY:-./certificates}
+        target: /run/certs
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [application]
+
+networks:
+  application:
+  database:
+    internal: true
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres-password
+  migration_dsn:
+    file: ./secrets/migration-dsn
+  api_db_password:
+    file: ./secrets/api-db-password
+  backup_db_password:
+    file: ./secrets/backup-db-password
+  runtime_dsn:
+    file: ./secrets/runtime-dsn

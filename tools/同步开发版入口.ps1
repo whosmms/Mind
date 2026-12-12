@@ -70,7 +70,7 @@ try {
         }
         if ($before.sourceCommit -ne $verified.sourceCommit) {
             # 回头封装旧提交时，已经切到更新版本的入口仍应打开新版。
-            & git -C (Join-Path $workspace 'app') merge-base --is-ancestor $verified.sourceCommit $before.sourceCommit
+            & git -C (Split-Path $PSScriptRoot -Parent) merge-base --is-ancestor $verified.sourceCommit $before.sourceCommit
             if ($LASTEXITCODE -eq 0) {
                 Write-Output "已保留更新的入口 $name $($before.sourceCommit.Substring(0,7))"
                 return

@@ -156,6 +156,21 @@ QString OnlineAuthService::localFilesRoot() const
 {
     return m_root + "/online/" + fingerprint(m_config.projectUrl);
 }
+std::optional<OnlineAuthService::SyncAccess> OnlineAuthService::syncAccess() const
+{
+    if (!loggedIn())
+        return {};
+    return SyncAccess{m_config.projectUrl + "/auth/v1", m_userId,
+                      m_accessExpiry.hasExpired() ? QByteArray() : m_access.toLatin1(), m_session};
+}
+
+bool OnlineAuthService::refreshForSync()
+{
+    if (!loggedIn() || m_refresh.isEmpty())
+        return false;
+    restore();
+    return busy();
+}
 bool OnlineAuthService::checkInput(const QString &email, const QString &password,
                                    bool checkPassword)
 {
@@ -245,7 +260,7 @@ void OnlineAuthService::cancel()
         m_refreshTimer.start(1000);
 }
 bool OnlineAuthService::acceptSession(const QJsonObject &data, bool remember,
-                                      const QString &expectedEmail)
+                                      const QString &expectedEmail, bool renewing)
 {
     const auto user = data.value("user").toObject();
     if (!validSession(data) ||
@@ -256,6 +271,9 @@ bool OnlineAuthService::acceptSession(const QJsonObject &data, bool remember,
         return false;
     }
     m_access = data.value("access_token").toString();
+    m_accessExpiry.setRemainingTime(qint64(data.value("expires_in").toInt()) * 1000);
+    if (!renewing || !loggedIn())
+        ++m_session;
     m_refresh = data.value("refresh_token").toString();
     m_userId = QUuid(user.value("id").toString()).toString(QUuid::WithoutBraces);
     m_email = user.value("email").toString();
@@ -280,6 +298,7 @@ bool OnlineAuthService::acceptSession(const QJsonObject &data, bool remember,
 }
 void OnlineAuthService::clearSession(bool forget)
 {
+    ++m_session;
     m_refreshTimer.stop();
     m_access.clear();
     m_refresh.clear();
@@ -436,7 +455,7 @@ void OnlineAuthService::restore()
                     emit failed(QStringLiteral("刷新后的账号不一致，已退出登录。"));
                     return;
                 }
-                if (!acceptSession(data, remember))
+                if (!acceptSession(data, remember, {}, true))
                     clearSession(false);
             });
 }

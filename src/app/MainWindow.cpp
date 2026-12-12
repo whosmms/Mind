@@ -86,6 +86,7 @@
 #include "graphics/CanvasMotion.h"
 #include "graphics/NodeItem.h"
 #include "services/FileService.h"
+#include "services/SyncService.h"
 #include "services/LocalNameRules.h"
 #include "services/MindMapImport.h"
 #include "services/OnlineAuthService.h"
@@ -464,6 +465,8 @@ MainWindow::MainWindow(QWidget *parent, OnlineAuthService *authService)
                                             ? QCoreApplication::applicationDirPath() +
                                                   "/online-auth.json"
                                             : QString());
+    m_sync = new SyncService(m_sessionRoot, m_onlineAuth, this);
+    connect(m_sync, &SyncService::stateChanged, this, &MainWindow::updateStatusLine);
     QTimer::singleShot(0, m_onlineAuth, &OnlineAuthService::restore);
     m_recoveryTimer = new QTimer(this);
     m_recoveryTimer->setInterval(Limits::kRecoverySnapshotIntervalMs);
@@ -520,6 +523,12 @@ void MainWindow::buildMenus() {
                         [this] { saveProject(true); });
     fileMenu->addAction(QStringLiteral("本机版本历史"), this, &MainWindow::showVersionHistory)
         ->setObjectName("versionHistory");
+    fileMenu->addAction(QStringLiteral("启用云同步或补同步"), this, &MainWindow::enableCloudSync)
+        ->setObjectName("enableCloudSync");
+    fileMenu->addAction(QStringLiteral("云端工程"), this, &MainWindow::showCloudProjects)
+        ->setObjectName("showCloudProjects");
+    fileMenu->addAction(QStringLiteral("云同步服务设置"), this, &MainWindow::configureCloudSync)
+        ->setObjectName("configureCloudSync");
     m_onlineAccountAction =
         fileMenu->addAction(QStringLiteral("联网账号"), this, [this] { showOnlineAccount(); });
     m_onlineAccountAction->setObjectName("onlineAccount");
@@ -836,6 +845,11 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::KeyPress))
         m_motion->settle();
     if (handleCanvasTitleEvent(watched, event) || handleCanvasGesture(watched, event))
+        return true;
+    if (auto *gantt = qobject_cast<GanttView *>(m_ganttPage);
+        gantt && watched == gantt->viewport() &&
+        (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) &&
+        gantt->isDateAxisAt(static_cast<QMouseEvent *>(event)->position().toPoint()))
         return true;
     if (handleImageEvent(watched, event) || handleCanvasContextMenu(watched, event))
         return true;
@@ -1426,6 +1440,7 @@ bool MainWindow::openFile(const QString& path) {
     }
     SettingsService::addRecentFile(path);
     rebuildRecentMenu();
+    updateStatusLine();
     return true;
 }
 
@@ -1542,6 +1557,8 @@ bool MainWindow::saveProjectTo(const QString& path) {
     if (path.isEmpty()) return false;
     QString target = path;
     if (!target.endsWith(".lingya", Qt::CaseInsensitive)) target += ".lingya";
+    if (!syncSaveTargetAllowed(target))
+        return false;
     const QFileInfo targetInfo(target);
     if (m_historyCopy && (targetInfo.exists() || targetInfo.isSymLink() || targetInfo.isJunction()))
     {
@@ -1550,33 +1567,45 @@ bool MainWindow::saveProjectTo(const QString& path) {
         return false;
     }
     // 覆盖已加载文件时带外部修改检测（§11.3）；另存新路径无外部覆盖风险
+    SyncService::Save syncSave;
+    const auto prepare = [&](const QString &file, const QByteArray &bytes)
+    {
+        syncSave = m_sync->prepareSave(file, m_filePath, m_doc->project().id, bytes);
+    };
     const auto result =
         (target == m_filePath && m_fileStamp.has_value())
-            ? FileService::save(target, m_doc->project(), *m_fileStamp)
-            : FileService::save(target, m_doc->project());
+            ? FileService::save(target, m_doc->project(), *m_fileStamp, prepare)
+            : FileService::save(target, m_doc->project(), prepare);
+    m_sync->finishSave(syncSave, std::holds_alternative<qint64>(result));
     if (std::holds_alternative<AppError>(result)) {
         // 保存失败保持脏状态并显示中文提示（规范§8）
         showNotice(this, QMessageBox::Critical, QStringLiteral("保存失败"),
                    std::get<AppError>(result).message);
         return false;
     }
-    m_filePath = target;
+    finishFormalSave(target, syncSave.error);
+    return true;
+}
+
+void MainWindow::finishFormalSave(const QString &path, const QString &syncError)
+{
+    m_filePath = path;
+    m_syncSaveError = syncError;
     m_doc->setClean();
     // 正式保存成功后，快照捕获的未保存状态已落盘：清除该工程的应用自建快照
     // （恢复快照与正式保存是不同状态，规范§11.3）；保存失败时快照保留继续保护
     RecoveryService::clear(m_recoveryRoot, m_doc->project().id);
     m_lastBackupAt.reset();
-    m_doc->notifyChanged();       // 状态变更完成后统一通知（D-M0-13）
-    if (const auto fileStamp = FileService::stamp(target);
+    if (const auto fileStamp = FileService::stamp(path);
         std::holds_alternative<FileService::FileStamp>(fileStamp)) {
         m_fileStamp = std::get<FileService::FileStamp>(fileStamp);
     } else {
         m_fileStamp.reset();
     }
-    SettingsService::addRecentFile(target);
+    m_doc->notifyChanged();
+    SettingsService::addRecentFile(path);
     rebuildRecentMenu();
-    recordSavedVersion(target);
-    return true;
+    recordSavedVersion(path);
 }
 
 void MainWindow::recordSavedVersion(const QString &path)
@@ -1908,6 +1937,7 @@ void MainWindow::loadNewDocument(Project project, bool needsSave)
     m_inlineNotesDrafts.clear();
     returnFromHome();
     m_historyCopy = false;
+    m_syncSaveError.clear();
     m_branchFocus.reset();
     m_propertyNodeId.clear(); // 新会话不能沿用同ID主题的未提交属性草稿。
     m_annotationMembers.clear();
@@ -2630,6 +2660,9 @@ void MainWindow::updateStatusLine() {
         line += QStringLiteral(" · 布局失败：%1").arg(m_canvasError);
     if (!m_editorNote.isEmpty())
         line += QStringLiteral(" · ") + m_editorNote;
+    const auto syncStatus = cloudStatus();
+    if (!syncStatus.isEmpty())
+        line += QStringLiteral(" · ") + syncStatus;
     if (!m_sessionUser.isEmpty())
         line += QStringLiteral(" · 用户 %1").arg(sessionUserName());
     statusBar()->showMessage(line);
@@ -2724,29 +2757,22 @@ bool MainWindow::saveProjectToOwned(const QString& name) {
         // 原位保存复用统一的已加载文件戳保护，不覆盖外部编辑或复活外部删除。
         return saveProjectTo(m_filePath);
     }
-    const auto saved =
-        UserFileService::saveOwned(activeSessionRoot(), m_sessionUser, name, m_doc->project());
+    if (!syncSaveTargetAllowed(targetInfo.absoluteFilePath()))
+        return false;
+    SyncService::Save syncSave;
+    const auto saved = UserFileService::saveOwned(
+        activeSessionRoot(), m_sessionUser, name, m_doc->project(),
+        [&](const QString &file, const QByteArray &bytes)
+        {
+            syncSave = m_sync->prepareSave(file, m_filePath, m_doc->project().id, bytes);
+        });
+    m_sync->finishSave(syncSave, std::holds_alternative<QString>(saved));
     if (std::holds_alternative<AppError>(saved)) {
         showNotice(this, QMessageBox::Critical, QStringLiteral("保存失败"),
                    std::get<AppError>(saved).message);
         return false;
     }
-    const QString path = std::get<QString>(saved);
-    m_filePath = path;
-    m_doc->setClean();
-    // 正式保存成功：清除该工程的应用自建恢复快照（与saveProjectTo同规则，§11.3）
-    RecoveryService::clear(m_recoveryRoot, m_doc->project().id);
-    m_lastBackupAt.reset();
-    m_doc->notifyChanged();
-    if (const auto fileStamp = FileService::stamp(path);
-        std::holds_alternative<FileService::FileStamp>(fileStamp)) {
-        m_fileStamp = std::get<FileService::FileStamp>(fileStamp);
-    } else {
-        m_fileStamp.reset();
-    }
-    SettingsService::addRecentFile(path);
-    rebuildRecentMenu();
-    recordSavedVersion(path);
+    finishFormalSave(std::get<QString>(saved), syncSave.error);
     return true;
 }
 
