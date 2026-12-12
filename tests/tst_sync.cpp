@@ -50,6 +50,8 @@ class TstSync : public QObject
     void failedSaveAsReleasesTargetAndKeepsSource();
     void sameStoreCanAcquireLockAfterOwnerExits();
     void cloudMutationsPersistWarningAndPauseOldUploads();
+    void cloudMutationsRequireOwningQueue_data();
+    void cloudMutationsRequireOwningQueue();
 };
 
 void TstSync::recoveryOnlyQueuesBytesThatWereSaved()
@@ -499,6 +501,88 @@ void TstSync::cloudMutationsPersistWarningAndPauseOldUploads()
     QCOMPARE(std::get<FileService::FileStamp>(FileService::stamp(path)).sha256, editedDigest);
     QTest::qWait(50);
     QCOMPARE(cloud.sent.size(), 3);
+}
+
+void TstSync::cloudMutationsRequireOwningQueue_data()
+{
+    QTest::addColumn<QByteArray>("method");
+    QTest::addColumn<QString>("suffix");
+    QTest::newRow("restore") << QByteArray("POST") << QStringLiteral("/restore");
+    QTest::newRow("trash") << QByteArray("DELETE") << QStringLiteral("");
+    QTest::newRow("purge") << QByteArray("DELETE") << QStringLiteral("/trash");
+}
+
+void TstSync::cloudMutationsRequireOwningQueue()
+{
+    QFETCH(QByteArray, method);
+    QFETCH(QString, suffix);
+    QTemporaryDir directory;
+    auth_test::Network login, firstCloud, secondCloud;
+    OnlineAuthService auth(directory.path(), nullptr, &login,
+                           std::make_unique<SessionSecretStore>());
+    QVERIFY(auth.configure(kAuth, false));
+    login.replies << auth_test::good();
+    auth.login("reader@example.com", "fake-password-123", false);
+    QTRY_VERIFY(auth.loggedIn());
+
+    const auto project = ProjectFactory::createMindmap("Two instances");
+    const auto path = directory.filePath("shared.lingya");
+    QVERIFY(std::holds_alternative<qint64>(FileService::save(path, project)));
+    const auto digest = std::get<FileService::FileStamp>(FileService::stamp(path)).sha256;
+    const bool restoring = method == "POST";
+    const auto serverSuccess = cloudReply(restoring ? 200 : 204, kSecondTag, restoring ? 2 : 1);
+    const auto expectedState =
+        restoring ? SyncService::State::CloudChanged : SyncService::State::CloudDeleted;
+
+    {
+        auto owner = std::make_unique<SyncService>(directory.path(), &auth, nullptr, &firstCloud);
+        QVERIFY(owner->configure("https://example.test"));
+        firstCloud.replies << cloudReply(201, kFirstTag, 1);
+        QVERIFY(owner->enable(path, project.id, digest));
+        QTRY_COMPARE(owner->state(path, project.id, digest), SyncService::State::Synced);
+        const auto route =
+            QStringLiteral("/v1/projects/") + owner->binding(path, project.id)->remoteId;
+        SyncService other(directory.path(), &auth, nullptr, &secondCloud);
+        const auto session = *other.session();
+        const SyncService::Headers headers{
+            {"If-Match", kFirstTag}, {"Idempotency-Key", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"}};
+        const QByteArray body = restoring ? QByteArray(R"({"revision":1})") : QByteArray();
+        std::optional<SyncService::Response> mutation;
+
+        secondCloud.replies << serverSuccess;
+        other.request(session, method, route + suffix, headers, body,
+                      [&](auto response) { mutation = std::move(response); });
+        QTRY_VERIFY(mutation);
+        QVERIFY(!mutation->ok());
+        QVERIFY(mutation->error.contains(QStringLiteral("窗口")));
+        QVERIFY(secondCloud.sent.isEmpty());
+        QCOMPARE(owner->state(path, project.id, digest), SyncService::State::Synced);
+
+        secondCloud.replies.clear();
+        for (const auto &readRoute : {QStringLiteral("/v1/projects"), route})
+        {
+            secondCloud.replies << auth_test::Reply{200, "readable"};
+            std::optional<SyncService::Response> read;
+            other.request(session, "GET", readRoute, {}, {},
+                          [&](auto response) { read = std::move(response); });
+            QTRY_VERIFY(read && read->ok());
+            QCOMPARE(read->content, QByteArray("readable"));
+        }
+        QCOMPARE(secondCloud.sent.size(), 2);
+
+        owner.reset();
+        secondCloud.replies << serverSuccess;
+        mutation.reset();
+        other.request(session, method, route + suffix, headers, body,
+                      [&](auto response) { mutation = std::move(response); });
+        QTRY_VERIFY(mutation && mutation->ok());
+        QCOMPARE(secondCloud.sent.size(), 3);
+        QCOMPARE(other.state(path, project.id, digest), expectedState);
+    }
+
+    SyncService reopened(directory.path(), &auth, nullptr, &secondCloud);
+    QCOMPARE(reopened.state(path, project.id, digest), expectedState);
+    QCOMPARE(std::get<FileService::FileStamp>(FileService::stamp(path)).sha256, digest);
 }
 
 QTEST_GUILESS_MAIN(TstSync)

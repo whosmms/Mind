@@ -32,6 +32,29 @@ QString projectRoute(const QString &id)
 {
     return QStringLiteral("/v1/projects/") + id;
 }
+
+struct RemoteMutation
+{
+    QString projectId;
+    SyncStore::RemoteState state;
+};
+
+std::optional<RemoteMutation> remoteMutation(const QByteArray &method, const QString &path)
+{
+    if (method != "POST" && method != "DELETE")
+        return {};
+    const auto parts = path.split('/', Qt::SkipEmptyParts);
+    if (parts.size() < 3 || parts[0] != "v1" || parts[1] != "projects")
+        return {};
+    const QUuid id(parts[2]);
+    if (id.isNull())
+        return {};
+    if (method == "POST" && parts.size() == 4 && parts[3] == "restore")
+        return RemoteMutation{id.toString(QUuid::WithoutBraces), SyncStore::RemoteState::Changed};
+    if (method == "DELETE" && (parts.size() == 3 || (parts.size() == 4 && parts[3] == "trash")))
+        return RemoteMutation{id.toString(QUuid::WithoutBraces), SyncStore::RemoteState::Deleted};
+    return {};
+}
 } // namespace
 
 SyncService::SyncService(const QString &profile, OnlineAuthService *auth, QObject *parent,
@@ -277,6 +300,15 @@ void SyncService::request(quint64 sessionId, const QByteArray &method, const QSt
     {
         Response error;
         error.error = QStringLiteral("请先登录并配置云同步服务");
+        complete(std::move(error));
+        return;
+    }
+    // 云端变更回执必须登记到本机队列。同步库持锁到服务销毁，覆盖请求及重试。
+    if (remoteMutation(method, relative.path()) && !openStore())
+    {
+        Response error;
+        error.error = QStringLiteral(
+            "无法取得本机同步库的独占锁。若另一个窗口持有同步库，请在那个窗口操作。");
         complete(std::move(error));
         return;
     }
@@ -527,17 +559,9 @@ void SyncService::recordSuccessfulMutation(const Call &call,
                                            const OnlineAuthService::SyncAccess &access,
                                            const Response &response)
 {
-    const auto parts = call.endpoint.path().split('/', Qt::SkipEmptyParts);
-    if (parts.size() < 3 || parts[0] != "v1" || parts[1] != "projects" ||
-        QUuid(parts[2]).isNull() || !strongEtag(response.etag) || response.revision < 1)
-        return;
-    const bool restored = call.method == "POST" && parts.size() == 4 && parts[3] == "restore";
-    const bool deleted = call.method == "DELETE" &&
-                         (parts.size() == 3 || (parts.size() == 4 && parts[3] == "trash"));
-    if ((restored || deleted) && openStore() &&
-        m_store.recordRemoteChange(scope(access), parts[2],
-                                   restored ? SyncStore::RemoteState::Changed
-                                            : SyncStore::RemoteState::Deleted,
+    const auto mutation = remoteMutation(call.method, call.endpoint.path());
+    if (mutation && strongEtag(response.etag) && response.revision > 0 &&
+        m_store.recordRemoteChange(scope(access), mutation->projectId, mutation->state,
                                    response.etag, response.revision))
         emit stateChanged();
 }
