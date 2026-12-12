@@ -11,6 +11,13 @@ namespace lingya
 class SyncStore
 {
   public:
+    enum class RemoteState
+    {
+        Current,
+        Changed,
+        Deleted
+    };
+
     struct Binding
     {
         QString scope, path, localId, remoteId;
@@ -19,6 +26,8 @@ class SyncStore
         bool conflict = false;
         bool blocked = false;
         bool pending = false;
+        RemoteState remoteState = RemoteState::Current;
+        bool quotaFull = false;
     };
 
     struct Upload
@@ -45,14 +54,22 @@ class SyncStore
                                    const QString &scope = {});
     bool bind(const Binding &value);
     QString prepare(const Binding &binding, const QString &targetPath, const QByteArray &content);
+    QString prepareNew(const Binding &binding, const QString &targetPath,
+                       const QByteArray &content);
     bool finish(const QString &operation, bool saved);
     bool recover();
     std::optional<Upload> claim(const QString &scope);
     bool acknowledge(const Upload &upload, const QByteArray &etag, qint64 revision);
-    bool pause(const Upload &upload, bool conflict);
+    bool pause(const Upload &upload, bool conflict, bool quotaFull = false);
+    bool recordRemoteChange(const QString &scope, const QString &remoteId, RemoteState state,
+                            const QByteArray &etag, qint64 revision);
     bool retryBlocked(const QString &scope);
 
   private:
+    bool openDatabase();
+    QString insertPrepared(const Binding &binding, const QString &targetPath,
+                           const QByteArray &content, bool provisional);
+    bool removeMissingLegacyBindings();
     QString m_directory, m_connection;
     QLockFile m_lock;
     QSqlDatabase m_db;

@@ -16,6 +16,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QLocale>
 #include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
@@ -37,6 +38,13 @@ QString canonicalUuid(const QString &text)
 
 class CloudBrowser : public QDialog
 {
+    enum class Change
+    {
+        Restore,
+        Delete,
+        Purge
+    };
+
   public:
     using Download = std::function<QString(const QString &, bool, const SyncService::Response &)>;
 
@@ -65,8 +73,12 @@ class CloudBrowser : public QDialog
         auto *actions = new QHBoxLayout;
         m_open = button(actions, QStringLiteral("下载并打开"), [this] { downloadCurrent(); });
         m_history = button(actions, QStringLiteral("云端历史"), [this] { history(); });
-        m_restore = button(actions, QStringLiteral("恢复所选版本"), [this] { mutate(true); });
-        m_delete = button(actions, QStringLiteral("移至云端回收"), [this] { mutate(false); });
+        m_restore =
+            button(actions, QStringLiteral("恢复所选版本"), [this] { mutate(Change::Restore); });
+        m_delete =
+            button(actions, QStringLiteral("移至云端回收"), [this] { mutate(Change::Delete); });
+        m_purge =
+            button(actions, QStringLiteral("永久清空云端版本"), [this] { mutate(Change::Purge); });
         actions->addStretch();
         button(actions, QStringLiteral("关闭"), [this] { reject(); });
         column->addLayout(actions);
@@ -106,21 +118,25 @@ class CloudBrowser : public QDialog
 
     void updateButtons()
     {
-        const bool active = m_sync->session() == m_session && !m_busy;
+        const bool active = m_sync->session() == m_session && !m_sync->paused() && !m_busy;
         const auto selected = selection();
         const bool versions = !m_project.isEmpty();
         const bool available = active && !selected.isEmpty();
-        const bool live = available && selected.value("deleted_at").isNull();
+        const bool deleted = selected.value("deleted_at").isString();
+        const bool purged = selected.value("purged_at").isString();
+        const bool live = available && !deleted;
         m_open->setText(versions ? QStringLiteral("下载历史副本") : QStringLiteral("下载并打开"));
         m_open->setEnabled(available && (versions || live));
         m_back->setVisible(versions);
         m_back->setEnabled(active);
         m_history->setVisible(!versions);
-        m_history->setEnabled(available);
+        m_history->setEnabled(available && !purged);
         m_restore->setVisible(versions);
         m_restore->setEnabled(available);
         m_delete->setVisible(!versions);
         m_delete->setEnabled(live);
+        m_purge->setVisible(!versions && deleted && !purged);
+        m_purge->setEnabled(available && deleted && !purged);
         m_previous->setEnabled(active && m_offset > 0);
         m_next->setEnabled(active && m_nextOffset >= 0);
         if (m_sync->session() != m_session)
@@ -182,14 +198,19 @@ class CloudBrowser : public QDialog
                          continue;
                      const auto date =
                          item.value(versions ? "created_at" : "updated_at").toString();
-                     const auto deleted = !versions && !item.value("deleted_at").isNull();
-                     auto *row = new QListWidgetItem(
-                         QStringLiteral("%1 · 第 %2 版 · %3%4")
-                             .arg(title)
-                             .arg(revision)
-                             .arg(date.left(19).replace('T', ' '),
-                                  deleted ? QStringLiteral(" · 已删除") : QString()),
-                         m_rows);
+                     QString storage;
+                     if (!versions && item.value("purged_at").isString())
+                         storage = QStringLiteral(" · 云端版本已清空");
+                     else if (!versions && item.value("deleted_at").isString())
+                         storage = QStringLiteral(" · 回收站占用 %1")
+                                       .arg(QLocale().formattedDataSize(
+                                           item.value("stored_bytes").toInteger()));
+                     auto *row =
+                         new QListWidgetItem(QStringLiteral("%1 · 第 %2 版 · %3%4")
+                                                 .arg(title)
+                                                 .arg(revision)
+                                                 .arg(date.left(19).replace('T', ' '), storage),
+                                             m_rows);
                      row->setData(Qt::UserRole, item);
                  }
                  m_nextOffset = page.value("next_offset").toInt(-1);
@@ -229,17 +250,30 @@ class CloudBrowser : public QDialog
              });
     }
 
-    void mutate(bool restore)
+    void mutate(Change change)
     {
+        const bool restore = change == Change::Restore;
         const auto selected = selection();
         const auto id = restore ? m_project : canonicalUuid(selected.value("id").toString());
         const auto base = restore ? m_projectEtag : selected.value("etag").toString().toLatin1();
         if (id.isEmpty() || base.isEmpty())
             return;
-        const auto text =
-            restore ? QStringLiteral("将所选历史内容恢复成新的云端版本？")
-                    : QStringLiteral("将此工程从云端移至回收？本机文件和云端历史会保留。");
-        if (QMessageBox::question(this, windowTitle(), text) != QMessageBox::Yes)
+        QString text;
+        switch (change)
+        {
+            case Change::Restore:
+                text = QStringLiteral("将所选历史内容恢复成新的云端版本？");
+                break;
+            case Change::Delete:
+                text = QStringLiteral("将此工程移到云端回收站？回收站版本仍计入账号容量。");
+                break;
+            case Change::Purge:
+                text = QStringLiteral("永久清空这个工程的全部云端版本以释放配额？"
+                                      "此操作不可撤销，本机文件会保留。");
+                break;
+        }
+        if (QMessageBox::question(this, windowTitle(), text, QMessageBox::Yes | QMessageBox::No,
+                                  QMessageBox::No) != QMessageBox::Yes)
             return;
         auto route = QStringLiteral("/v1/projects/") + id;
         QByteArray body;
@@ -249,6 +283,8 @@ class CloudBrowser : public QDialog
             body = QJsonDocument(QJsonObject{{"revision", selected.value("revision")}})
                        .toJson(QJsonDocument::Compact);
         }
+        else if (change == Change::Purge)
+            route += "/trash";
         const auto operation = QUuid::createUuid().toString(QUuid::WithoutBraces).toLatin1();
         send(restore ? "POST" : "DELETE", route,
              {{"If-Match", base},
@@ -262,7 +298,7 @@ class CloudBrowser : public QDialog
     Download m_download;
     QLabel *m_message;
     QListWidget *m_rows;
-    QPushButton *m_back, *m_previous, *m_next, *m_open, *m_history, *m_restore, *m_delete;
+    QPushButton *m_back, *m_previous, *m_next, *m_open, *m_history, *m_restore, *m_delete, *m_purge;
     QString m_project;
     QByteArray m_projectEtag;
     int m_offset = 0, m_nextOffset = -1;
@@ -298,10 +334,18 @@ QString MainWindow::cloudStatus()
             return QStringLiteral("云端已同步");
         case SyncService::State::Conflict:
             return QStringLiteral("云端冲突");
+        case SyncService::State::CloudChanged:
+            return QStringLiteral("云端版本已变化");
+        case SyncService::State::CloudDeleted:
+            return QStringLiteral("云端已删除");
+        case SyncService::State::Paused:
+            return QStringLiteral("云同步已暂停");
         case SyncService::State::LoginRequired:
             return QStringLiteral("云同步需重新登录");
         case SyncService::State::NeedsSync:
             return QStringLiteral("需要补同步");
+        case SyncService::State::QuotaFull:
+            return QStringLiteral("云端配额已满 · 可永久清空回收站工程后补同步");
     }
     return {};
 }
@@ -310,7 +354,9 @@ void MainWindow::configureCloudSync()
 {
     bool accepted = false;
     const auto address = QInputDialog::getText(
-        this, QStringLiteral("云同步服务设置"), QStringLiteral("HTTPS 同步源站（留空暂停）"),
+        this, QStringLiteral("云同步服务设置"),
+        m_sync->paused() ? QStringLiteral("云同步已暂停。确认 HTTPS 源站即可恢复发送。")
+                         : QStringLiteral("HTTPS 同步源站（留空暂停发送）"),
         QLineEdit::Normal, m_sync->origin().toString(), &accepted);
     if (accepted && !m_sync->configure(address))
         QMessageBox::warning(this, QStringLiteral("云同步服务设置"),
@@ -368,9 +414,9 @@ void MainWindow::enableCloudSync()
 
 void MainWindow::showCloudProjects()
 {
-    if (m_sync->origin().isEmpty())
+    if (m_sync->origin().isEmpty() || m_sync->paused())
         configureCloudSync();
-    if (m_sync->origin().isEmpty())
+    if (m_sync->origin().isEmpty() || m_sync->paused())
         return;
     if (!m_sync->session())
         showOnlineAccount();

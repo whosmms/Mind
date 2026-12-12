@@ -41,6 +41,7 @@ SyncService::SyncService(const QString &profile, OnlineAuthService *auth, QObjec
 {
     QSettings settings(settingsPath(m_profile), QSettings::IniFormat);
     m_origin = normalizedOrigin(settings.value("origin").toString());
+    m_paused = settings.value("paused", false).toBool();
     m_retry.setSingleShot(true);
     m_refreshDeadline.setSingleShot(true);
     connect(&m_retry, &QTimer::timeout, this, &SyncService::dispatchUpload);
@@ -77,19 +78,26 @@ QUrl SyncService::normalizedOrigin(const QString &text)
 
 bool SyncService::configure(const QString &text)
 {
-    const auto url = normalizedOrigin(text);
-    if (url.isEmpty() && !text.trimmed().isEmpty())
+    const bool pause = text.trimmed().isEmpty();
+    const auto url = pause ? m_origin : normalizedOrigin(text);
+    if (url.isEmpty() && !pause)
         return false;
     QSettings settings(settingsPath(m_profile), QSettings::IniFormat);
     settings.setValue("origin", url.toString());
+    settings.setValue("paused", pause);
     settings.sync();
     if (settings.status() != QSettings::NoError)
         return false;
-    if (m_origin != url)
+    if (m_origin != url || m_paused != pause)
     {
+        const bool changedOrigin = m_origin != url;
         m_origin = url;
-        m_requireLogin = false;
+        m_paused = pause;
+        if (changedOrigin)
+            m_requireLogin = false;
         finishRefresh(false);
+        m_retry.stop();
+        m_backoff = 1000;
         scheduleWork();
         emit stateChanged();
     }
@@ -129,10 +137,18 @@ SyncService::State SyncService::state(const QString &path, const ID &id,
     const auto bind = binding(path, id);
     if (!bind)
         return State::Local;
+    if (bind->remoteState == SyncStore::RemoteState::Deleted)
+        return State::CloudDeleted;
+    if (bind->remoteState == SyncStore::RemoteState::Changed)
+        return State::CloudChanged;
     if (bind->conflict)
         return State::Conflict;
+    if (m_paused)
+        return State::Paused;
     if (!session() || m_requireLogin)
         return State::LoginRequired;
+    if (bind->quotaFull)
+        return State::QuotaFull;
     if (bind->blocked || (!diskDigest.isEmpty() && bind->lastDigest != diskDigest))
         return State::NeedsSync;
     return bind->pending ? State::Pending : State::Synced;
@@ -152,9 +168,10 @@ SyncService::Save SyncService::prepareSave(const QString &path, const QString &p
             copy.path = path;
             copy.localId = localId;
             copy.remoteId = uuid();
-            if (!m_store.bind(copy))
+            const auto operation = m_store.prepareNew(copy, path, bytes);
+            if (operation.isEmpty())
                 return {{}, QStringLiteral("无法为另存副本建立独立的云端绑定")};
-            target = copy;
+            return {operation, {}};
         }
     }
     if (!target)
@@ -245,6 +262,13 @@ bool SyncService::strongEtag(const QByteArray &tag)
 void SyncService::request(quint64 sessionId, const QByteArray &method, const QString &route,
                           const Headers &headers, const QByteArray &body, Reply complete)
 {
+    if (m_paused)
+    {
+        Response response;
+        response.error = QStringLiteral("云同步已暂停");
+        complete(std::move(response));
+        return;
+    }
     const auto access = m_auth->syncAccess();
     const auto relative = QUrl(route, QUrl::StrictMode);
     if (m_origin.isEmpty() || !access || access->session != sessionId || !relative.isRelative() ||
@@ -265,6 +289,13 @@ void SyncService::request(quint64 sessionId, const QByteArray &method, const QSt
 
 void SyncService::send(Call call, const QByteArray &token)
 {
+    if (m_paused)
+    {
+        Response response;
+        response.error = QStringLiteral("云同步已暂停");
+        call.complete(std::move(response));
+        return;
+    }
     QNetworkRequest request(call.endpoint);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                          QNetworkRequest::ManualRedirectPolicy);
@@ -310,6 +341,8 @@ void SyncService::send(Call call, const QByteArray &token)
                 response.etag = reply->rawHeader("ETag");
                 response.digest = reply->rawHeader("X-Content-SHA256");
                 response.revision = reply->rawHeader("X-Lingya-Revision").toLongLong();
+                response.quotaFull =
+                    status == 413 && reply->rawHeader("X-Lingya-Error") == "quota-exceeded";
                 response.content = std::move(buffer->bytes);
                 const bool broken = reply->error() != QNetworkReply::NoError;
                 reply->deleteLater();
@@ -343,6 +376,9 @@ void SyncService::send(Call call, const QByteArray &token)
                 }
                 else if (status == 412)
                     response.error = QStringLiteral("云端版本已更新或删除，请检查冲突");
+                else if (response.quotaFull)
+                    response.error =
+                        QStringLiteral("云端配额已满。回收站版本仍占空间，可永久清空后补同步。");
                 else if (!(status >= 200 && status < 300) && status != 304)
                     response.error = QStringLiteral("云同步服务返回错误（%1）").arg(status);
                 if (!call.retried && (call.method == "POST" || call.method == "DELETE") &&
@@ -374,6 +410,8 @@ void SyncService::send(Call call, const QByteArray &token)
                         });
                     return;
                 }
+                if (response.ok() && access)
+                    recordSuccessfulMutation(call, *access, response);
                 call.complete(std::move(response));
             });
     // 传输超时覆盖无数据时段，额外限制单次请求的总时长。
@@ -402,13 +440,19 @@ void SyncService::finishRefresh(bool ok)
     const auto access = m_auth->syncAccess();
     for (auto call : waiting)
     {
-        if (ok && access && call.session == access->session && !access->bearer.isEmpty())
+        const bool sameSession = access && call.session == access->session;
+        if (ok && sameSession && !access->bearer.isEmpty())
             send(std::move(call), access->bearer);
         else
         {
             Response error;
-            error.status = 401;
-            error.error = QStringLiteral("云同步需要重新登录");
+            if (sameSession)
+                error.error = QStringLiteral("刷新登录凭据暂不可用，已保留待同步内容");
+            else
+            {
+                error.status = 401;
+                error.error = QStringLiteral("云同步需要重新登录");
+            }
             call.complete(std::move(error));
         }
     }
@@ -416,14 +460,14 @@ void SyncService::finishRefresh(bool ok)
 
 void SyncService::scheduleWork()
 {
-    if (!m_retry.isActive() && !m_uploading)
+    if (!m_paused && !m_retry.isActive() && !m_uploading)
         m_retry.start(0);
 }
 
 void SyncService::dispatchUpload()
 {
     const auto access = m_auth->syncAccess();
-    if (m_uploading || m_requireLogin || !access || m_origin.isEmpty() || !openStore())
+    if (m_paused || m_uploading || m_requireLogin || !access || m_origin.isEmpty() || !openStore())
         return;
     const auto upload = m_store.claim(scope(*access));
     if (!upload)
@@ -464,7 +508,7 @@ void SyncService::uploadResult(const SyncStore::Upload &upload, const Response &
         m_requireLogin = true;
     else if (reply.status >= 300 && reply.status < 500 && reply.status != 408 &&
              reply.status != 429)
-        advanced = m_store.pause(upload, false);
+        advanced = m_store.pause(upload, false, reply.quotaFull);
 
     emit stateChanged();
     if (advanced)
@@ -479,6 +523,25 @@ void SyncService::uploadResult(const SyncStore::Upload &upload, const Response &
     }
 }
 
+void SyncService::recordSuccessfulMutation(const Call &call,
+                                           const OnlineAuthService::SyncAccess &access,
+                                           const Response &response)
+{
+    const auto parts = call.endpoint.path().split('/', Qt::SkipEmptyParts);
+    if (parts.size() < 3 || parts[0] != "v1" || parts[1] != "projects" ||
+        QUuid(parts[2]).isNull() || !strongEtag(response.etag) || response.revision < 1)
+        return;
+    const bool restored = call.method == "POST" && parts.size() == 4 && parts[3] == "restore";
+    const bool deleted = call.method == "DELETE" &&
+                         (parts.size() == 3 || (parts.size() == 4 && parts[3] == "trash"));
+    if ((restored || deleted) && openStore() &&
+        m_store.recordRemoteChange(scope(access), parts[2],
+                                   restored ? SyncStore::RemoteState::Changed
+                                            : SyncStore::RemoteState::Deleted,
+                                   response.etag, response.revision))
+        emit stateChanged();
+}
+
 void SyncService::retry()
 {
     if (const auto access = m_auth->syncAccess(); access && !m_origin.isEmpty() && openStore())
@@ -488,6 +551,8 @@ void SyncService::retry()
         m_retry.stop();
         m_backoff = 1000;
         m_requireLogin = false;
+        if (!m_paused && access->bearer.isEmpty() && !m_auth->busy())
+            m_auth->restore();
         scheduleWork();
         emit stateChanged();
     }

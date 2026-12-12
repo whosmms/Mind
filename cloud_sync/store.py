@@ -42,19 +42,22 @@ class Store:
 
     def ready(self):
         with self.pool.connection() as db:
-            db.execute("SELECT id FROM projects LIMIT 0")
+            db.execute("SELECT purged_at FROM projects LIMIT 0")
 
     def list_projects(self, owner, limit, offset):
         with self.pool.connection() as db:
             return db.execute(
-                """SELECT id,title,head_revision,head_etag,updated_at,deleted_at
-                   FROM projects WHERE owner_id=%s
+                """SELECT p.id,p.title,p.head_revision,p.head_etag,p.updated_at,p.deleted_at,
+                          p.purged_at,
+                          (SELECT coalesce(sum(v.size_bytes),0) FROM project_versions v
+                           WHERE v.project_id=p.id) AS stored_bytes
+                   FROM projects p WHERE p.owner_id=%s
                    ORDER BY updated_at DESC,id LIMIT %s OFFSET %s""",
                 (owner, limit, offset),
             ).fetchall()
 
     def _project(self, db, owner, project, *, lock=False):
-        sql = """SELECT id,title,head_revision,head_etag,updated_at,deleted_at
+        sql = """SELECT id,title,head_revision,head_etag,updated_at,deleted_at,purged_at
                  FROM projects WHERE owner_id=%s AND id=%s"""
         return db.execute(sql + (" FOR UPDATE" if lock else ""), (owner, project)).fetchone()
 
@@ -120,19 +123,31 @@ class Store:
                 if not project:
                     raise HTTPException(404, "工程不存在")
                 if project["head_etag"] != event.base or (
-                    project["deleted_at"] and event.action != "restore"
+                    project["deleted_at"] and event.action not in ("restore", "purge")
                 ):
                     raise HTTPException(412, "云端工程已更新或删除")
+                if project["purged_at"]:
+                    raise HTTPException(404, "云端版本已永久清空")
+                if event.action == "purge" and not project["deleted_at"]:
+                    raise HTTPException(409, "请先将工程移入回收站")
                 base_revision = project["head_revision"]
                 revision, status = base_revision + 1, 200
 
-            if event.action == "delete":
+            if event.action in ("delete", "purge"):
                 revision, status = base_revision, 204
-                db.execute(
-                    """UPDATE projects SET deleted_at=now(),updated_at=now(),head_etag=%s
-                       WHERE id=%s AND owner_id=%s""",
-                    (version_id, event.project, owner),
-                )
+                if event.action == "purge":
+                    db.execute("DELETE FROM project_versions WHERE project_id=%s", (event.project,))
+                    db.execute(
+                        """UPDATE projects SET purged_at=now(),updated_at=now(),head_etag=%s
+                           WHERE id=%s AND owner_id=%s""",
+                        (version_id, event.project, owner),
+                    )
+                else:
+                    db.execute(
+                        """UPDATE projects SET deleted_at=now(),updated_at=now(),head_etag=%s
+                           WHERE id=%s AND owner_id=%s""",
+                        (version_id, event.project, owner),
+                    )
             else:
                 digest = event.digest
                 if event.action == "restore":
@@ -169,7 +184,10 @@ class Store:
                     (owner,),
                 ).fetchone()["bytes"]
                 if used > self.owner_bytes:
-                    raise HTTPException(413, "账号的云端版本容量已达上限")
+                    raise HTTPException(
+                        413, "云端容量已满。回收站中的工程版本仍计入配额，可永久清空已删除工程释放空间。",
+                        headers={"X-Lingya-Error": "quota-exceeded"},
+                    )
 
             result = {"status": status, "revision": revision, "etag": etag(version_id)}
             db.execute(

@@ -47,6 +47,7 @@ class TstOnlineAuth : public QObject
     void invalidSessionNeverAuthenticates_data();
     void invalidSessionNeverAuthenticates();
     void cancellationAndBusyDoNotCreateSession();
+    void refreshFailureForgetsRejectedToken_data();
     void refreshFailureForgetsRejectedToken();
     void refreshCannotChangeIdentity();
     void rememberFailureDoesNotKeepOldCredential();
@@ -251,8 +252,19 @@ void TstOnlineAuth::cancellationAndBusyDoNotCreateSession()
     QVERIFY(!service.loggedIn());
     QVERIFY(!service.busy());
 }
+void TstOnlineAuth::refreshFailureForgetsRejectedToken_data()
+{
+    QTest::addColumn<int>("status");
+    QTest::addColumn<QByteArray>("body");
+    QTest::newRow("explicit-rejection") << 401 << QByteArray("{}");
+    QTest::newRow("missing-refresh-token")
+        << 400 << QByteArray(R"({"error_code":"refresh_token_not_found"})");
+}
+
 void TstOnlineAuth::refreshFailureForgetsRejectedToken()
 {
+    QFETCH(int, status);
+    QFETCH(QByteArray, body);
     QTemporaryDir root;
     Network network;
     auto store = memory();
@@ -260,7 +272,7 @@ void TstOnlineAuth::refreshFailureForgetsRejectedToken()
     storage->setApiKey("fake-expired", true);
     OnlineAuthService service(root.path(), nullptr, &network, std::move(store));
     QVERIFY(service.configure(config(), false));
-    network.replies << Reply{400, "{}"};
+    network.replies << Reply{status, body};
     service.restore();
     QTRY_VERIFY(!service.busy());
     QVERIFY(storage->apiKey().isEmpty());

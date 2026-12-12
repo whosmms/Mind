@@ -206,3 +206,39 @@ class SyncProtocolTests(unittest.TestCase):
         self.assertEqual([row["revision"] for row in versions], [2, 1])
         self.assertEqual(self.client.get(self.path, headers=self.auth).headers["ETag"],
                          second.headers["ETag"])
+
+    def test_purge_requires_owner_and_tombstone_and_releases_quota(self):
+        sample = self.original.ljust(4 * 1024 * 1024, b" ")
+        created = self.client.put(self.path, content=sample, headers=self.create_headers)
+        self.assertEqual(created.status_code, 201, created.text)
+        updated = self.client.put(self.path, content=sample,
+                                  headers=self.update_headers(created.headers["ETag"]))
+        self.assertEqual(updated.status_code, 200, updated.text)
+        purge_route = self.path + "/trash"
+        self.assertEqual(self.client.delete(purge_route, headers=self.update_headers(
+            updated.headers["ETag"])).status_code, 409)
+        deleted = self.client.delete(self.path, headers=self.update_headers(updated.headers["ETag"]))
+        self.assertEqual(deleted.status_code, 204, deleted.text)
+        new_path = f"/v1/projects/{uuid4()}"
+        new_headers = dict(self.auth, **{"If-None-Match": "*", "Idempotency-Key": str(uuid4())})
+        full = self.client.put(new_path, content=sample, headers=new_headers)
+        self.assertEqual(full.status_code, 413)
+        self.assertEqual(full.headers["X-Lingya-Error"], "quota-exceeded")
+        before = self.client.get("/v1/projects", headers=self.auth).json()["items"][0]
+        self.assertEqual(before["stored_bytes"], len(sample) * 2)
+        self.assertEqual(self.client.delete(purge_route, headers=self.update_headers(
+            updated.headers["ETag"])).status_code, 412)
+        purge_headers = self.update_headers(deleted.headers["ETag"])
+        self.assertEqual(self.client.delete(purge_route, headers=dict(
+            purge_headers, **self.other_auth)).status_code, 404)
+        purged = self.client.delete(purge_route, headers=purge_headers)
+        self.assertEqual(purged.status_code, 204, purged.text)
+        self.assertEqual(self.client.delete(purge_route, headers=purge_headers).headers["ETag"],
+                         purged.headers["ETag"])
+        metadata = self.client.get("/v1/projects", headers=self.auth).json()["items"][0]
+        self.assertEqual(metadata["stored_bytes"], 0)
+        self.assertTrue(metadata["purged_at"])
+        self.assertEqual(self.client.get(self.path + "/versions/1", headers=self.auth).status_code, 404)
+        self.assertEqual(self.client.put(new_path, content=sample, headers=new_headers).status_code, 201)
+        self.assertEqual(self.client.put(self.path, content=sample,
+            headers=dict(self.create_headers, **{"Idempotency-Key": str(uuid4())})).status_code, 412)

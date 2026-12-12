@@ -32,6 +32,21 @@ QByteArray sqlBytes(const QByteArray &value)
 {
     return value.isNull() ? QByteArray("") : value;
 }
+
+bool ensureColumn(QSqlQuery &query, const QString &table, const QString &column)
+{
+    if (!query.exec("PRAGMA table_info(" + table + ")"))
+        return false;
+    while (query.next())
+        if (query.value(1).toString() == column)
+        {
+            query.finish();
+            return true;
+        }
+    query.finish();
+    return query.exec("ALTER TABLE " + table + " ADD COLUMN " + column +
+                      " INTEGER NOT NULL DEFAULT 0");
+}
 } // namespace
 
 SyncStore::SyncStore(const QString &directory)
@@ -50,11 +65,23 @@ bool SyncStore::open()
 {
     if (m_ready)
         return true;
-    if (m_failed)
-        return false;
     m_failed = true;
     if (!QDir().mkpath(m_directory) || !m_lock.tryLock())
         return false;
+    if (openDatabase())
+    {
+        m_failed = false;
+        return true;
+    }
+    m_ready = false;
+    m_db = {};
+    QSqlDatabase::removeDatabase(m_connection);
+    m_lock.unlock();
+    return false;
+}
+
+bool SyncStore::openDatabase()
+{
     m_db = QSqlDatabase::addDatabase("QSQLITE", m_connection);
     m_db.setDatabaseName(QDir(m_directory).filePath("sync.sqlite3"));
     m_db.setConnectOptions("QSQLITE_BUSY_TIMEOUT=1500");
@@ -80,12 +107,12 @@ bool SyncStore::open()
             "base BLOB NOT NULL, state TEXT NOT NULL CHECK(state IN "
             "('prepared','queued','sending')),"
             "FOREIGN KEY(scope,path) REFERENCES bindings(scope,path))") ||
-        !query.exec("CREATE INDEX IF NOT EXISTS uploads_binding ON uploads(scope,path,seq)"))
+        !query.exec("CREATE INDEX IF NOT EXISTS uploads_binding ON uploads(scope,path,seq)") ||
+        !ensureColumn(query, "bindings", "remote_state") ||
+        !ensureColumn(query, "uploads", "provisional_binding"))
         return false;
     m_ready = true;
-    m_failed = !recover();
-    m_ready = !m_failed;
-    return m_ready;
+    return recover() && removeMissingLegacyBindings();
 }
 
 QString SyncStore::pathKey(const QString &path)
@@ -114,7 +141,7 @@ std::optional<SyncStore::Binding> SyncStore::binding(const QString &path, const 
         !statement(q,
                    "SELECT b.scope,b.path,b.local_id,b.remote_id,b.etag,b.last_digest,"
                    "b.revision,b.conflict,b.blocked,EXISTS(SELECT 1 FROM uploads u"
-                   " WHERE u.scope=b.scope AND u.path=b.path)"
+                   " WHERE u.scope=b.scope AND u.path=b.path),b.remote_state"
                    " FROM bindings b WHERE b.path=? AND (?='' OR b.local_id=?)"
                    " AND (?='' OR b.scope=?) LIMIT 2",
                    {pathKey(path), localId.isEmpty() ? QStringLiteral("") : localId,
@@ -123,10 +150,18 @@ std::optional<SyncStore::Binding> SyncStore::binding(const QString &path, const 
                     scope.isEmpty() ? QStringLiteral("") : scope}) ||
         !q.next())
         return {};
-    Binding result{q.value(0).toString(),   q.value(1).toString(),    q.value(2).toString(),
-                   q.value(3).toString(),   q.value(4).toByteArray(), q.value(5).toByteArray(),
-                   q.value(6).toLongLong(), q.value(7).toBool(),      q.value(8).toBool(),
-                   q.value(9).toBool()};
+    Binding result{q.value(0).toString(),
+                   q.value(1).toString(),
+                   q.value(2).toString(),
+                   q.value(3).toString(),
+                   q.value(4).toByteArray(),
+                   q.value(5).toByteArray(),
+                   q.value(6).toLongLong(),
+                   q.value(7).toBool(),
+                   q.value(8).toBool(),
+                   q.value(9).toBool(),
+                   static_cast<RemoteState>(q.value(10).toInt()),
+                   q.value(8).toInt() == 2};
     return !localId.isEmpty() && q.next() ? std::nullopt : std::optional<Binding>(result);
 }
 
@@ -145,17 +180,36 @@ bool SyncStore::bind(const Binding &value)
 QString SyncStore::prepare(const Binding &binding, const QString &targetPath,
                            const QByteArray &content)
 {
+    return insertPrepared(binding, targetPath, content, false);
+}
+
+QString SyncStore::prepareNew(const Binding &binding, const QString &targetPath,
+                              const QByteArray &content)
+{
+    if (!m_ready || !m_db.transaction())
+        return {};
+    const auto operation =
+        bind(binding) ? insertPrepared(binding, targetPath, content, true) : QString();
+    if (!operation.isEmpty() && m_db.commit())
+        return operation;
+    m_db.rollback();
+    return {};
+}
+
+QString SyncStore::insertPrepared(const Binding &binding, const QString &targetPath,
+                                  const QByteArray &content, bool provisional)
+{
     const auto operation = uuid();
     QSqlQuery q(m_db);
     if (!m_ready || pathKey(targetPath) != pathKey(binding.path) || content.isEmpty() ||
         content.size() > Limits::kMaxFileBytes ||
         !statement(q,
-                   "INSERT INTO uploads(scope,path,operation,target_path,content,digest,base,state)"
-                   " SELECT scope,path,?,?,?,?,?, 'prepared' FROM bindings"
+                   "INSERT INTO uploads(scope,path,operation,target_path,content,digest,base,state,"
+                   "provisional_binding) SELECT scope,path,?,?,?,?,?, 'prepared',? FROM bindings"
                    " WHERE scope=? AND path=? AND local_id=? AND remote_id=?",
                    {operation, QFileInfo(targetPath).absoluteFilePath(), content, digest(content),
-                    sqlBytes(binding.etag), binding.scope, pathKey(binding.path), binding.localId,
-                    binding.remoteId}) ||
+                    sqlBytes(binding.etag), provisional, binding.scope, pathKey(binding.path),
+                    binding.localId, binding.remoteId}) ||
         q.numRowsAffected() != 1)
         return {};
     return operation;
@@ -163,14 +217,35 @@ QString SyncStore::prepare(const Binding &binding, const QString &targetPath,
 
 bool SyncStore::finish(const QString &operation, bool saved)
 {
+    if (!m_ready || !m_db.transaction())
+        return false;
     QSqlQuery q(m_db);
-    if (!m_ready)
-        return false;
     if (!saved)
-        return statement(q, "DELETE FROM uploads WHERE operation=? AND state='prepared'",
-                         {operation});
-    if (!m_db.transaction())
+    {
+        bool ok = statement(q,
+                            "SELECT scope,path,provisional_binding FROM uploads"
+                            " WHERE operation=? AND state='prepared'",
+                            {operation});
+        const bool found = ok && q.next();
+        const bool provisional = found && q.value(2).toBool();
+        const auto scope = provisional ? q.value(0).toString() : QString();
+        const auto path = provisional ? q.value(1).toString() : QString();
+        q.finish();
+        if (found)
+            ok = statement(q, "DELETE FROM uploads WHERE operation=? AND state='prepared'",
+                           {operation}) &&
+                 q.numRowsAffected() == 1;
+        if (ok && provisional)
+            ok = statement(q,
+                           "DELETE FROM bindings WHERE scope=? AND path=? AND revision=0"
+                           " AND length(last_digest)=0 AND NOT EXISTS(SELECT 1 FROM uploads"
+                           " WHERE scope=? AND path=?)",
+                           {scope, path, scope, path});
+        if (ok && m_db.commit())
+            return true;
+        m_db.rollback();
         return false;
+    }
     const bool ok =
         statement(q,
                   "UPDATE bindings SET last_digest=(SELECT digest FROM uploads WHERE operation=?)"
@@ -225,6 +300,24 @@ bool SyncStore::recover()
     return true;
 }
 
+bool SyncStore::removeMissingLegacyBindings()
+{
+    QSqlQuery q(m_db);
+    if (!q.exec("SELECT scope,path FROM bindings b WHERE revision=0 AND length(last_digest)=0"
+                " AND NOT EXISTS(SELECT 1 FROM uploads WHERE scope=b.scope AND path=b.path)"))
+        return false;
+    QList<QPair<QString, QString>> missing;
+    while (q.next())
+        if (!QFileInfo::exists(q.value(1).toString()))
+            missing.append(qMakePair(q.value(0).toString(), q.value(1).toString()));
+    q.finish();
+    for (const auto &record : missing)
+        if (!statement(q, "DELETE FROM bindings WHERE scope=? AND path=?",
+                       {record.first, record.second}))
+            return false;
+    return true;
+}
+
 std::optional<SyncStore::Upload> SyncStore::claim(const QString &scope)
 {
     QSqlQuery q(m_db);
@@ -274,15 +367,26 @@ bool SyncStore::acknowledge(const Upload &upload, const QByteArray &etag, qint64
     return false;
 }
 
-bool SyncStore::pause(const Upload &upload, bool conflict)
+bool SyncStore::pause(const Upload &upload, bool conflict, bool quotaFull)
 {
     QSqlQuery q(m_db);
     return m_ready &&
            statement(q,
                      "UPDATE bindings SET conflict=?,blocked=? WHERE scope=?"
                      " AND path=? AND remote_id=?",
-                     {conflict, !conflict, upload.scope, upload.path, upload.remoteId}) &&
+                     {conflict, conflict ? 0 : (quotaFull ? 2 : 1), upload.scope, upload.path,
+                      upload.remoteId}) &&
            q.numRowsAffected() == 1;
+}
+
+bool SyncStore::recordRemoteChange(const QString &scope, const QString &remoteId, RemoteState state,
+                                   const QByteArray &etag, qint64 revision)
+{
+    QSqlQuery q(m_db);
+    return m_ready && statement(q,
+                                "UPDATE bindings SET conflict=1,remote_state=?"
+                                " WHERE scope=? AND remote_id=? AND revision<=? AND etag<>?",
+                                {int(state), scope, remoteId, revision, etag});
 }
 
 bool SyncStore::retryBlocked(const QString &scope)

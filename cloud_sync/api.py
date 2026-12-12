@@ -195,4 +195,10 @@ def create_app():
         return mutation_response(store.mutate(owner, Mutation("delete", project, operation,
                                                               require_base(if_match))))
 
+    @app.delete("/v1/projects/{project}/trash")
+    def purge(project: UUID, operation: UUID = operation_arg, owner: UUID = owner_arg,
+              if_match: str | None = Header(None)):
+        return mutation_response(store.mutate(owner, Mutation("purge", project, operation,
+                                                              require_base(if_match))))
+
     return app

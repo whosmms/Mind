@@ -21,6 +21,7 @@ class SyncService : public QObject
         QByteArray content, etag, digest;
         qint64 revision = 0;
         QString error;
+        bool quotaFull = false;
         bool ok() const
         {
             return status >= 200 && status < 300 && error.isEmpty();
@@ -34,6 +35,10 @@ class SyncService : public QObject
     {
         return m_origin;
     }
+    bool paused() const
+    {
+        return m_paused;
+    }
     static QUrl normalizedOrigin(const QString &text);
     bool configure(const QString &origin);
     std::optional<quint64> session() const;
@@ -44,8 +49,12 @@ class SyncService : public QObject
         Pending,
         Synced,
         Conflict,
+        CloudChanged,
+        CloudDeleted,
+        Paused,
         LoginRequired,
-        NeedsSync
+        NeedsSync,
+        QuotaFull
     };
     State state(const QString &path, const ID &localId, const QByteArray &diskDigest);
     std::optional<SyncStore::Binding> binding(const QString &path, const ID &localId);
@@ -85,6 +94,8 @@ class SyncService : public QObject
     void finishRefresh(bool ok);
     void dispatchUpload();
     void uploadResult(const SyncStore::Upload &upload, const Response &reply);
+    void recordSuccessfulMutation(const Call &call, const OnlineAuthService::SyncAccess &access,
+                                  const Response &response);
     void scheduleWork();
     static bool strongEtag(const QByteArray &tag);
 
@@ -98,5 +109,6 @@ class SyncService : public QObject
     int m_backoff = 1000;
     bool m_uploading = false;
     bool m_requireLogin = false;
+    bool m_paused = false;
 };
 } // namespace lingya

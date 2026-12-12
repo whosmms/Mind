@@ -121,6 +121,9 @@ bool OnlineAuthService::configure(const Config &config, bool save)
             return false;
         }
     }
+    m_refreshTimer.stop();
+    m_refreshPending = false;
+    m_refreshBackoff = 1000;
     m_config = normalized;
     if (!m_injectedStore)
         m_store = createSecretStore("LingyaMind/Auth/" + fingerprint(m_config.projectUrl));
@@ -161,15 +164,20 @@ std::optional<OnlineAuthService::SyncAccess> OnlineAuthService::syncAccess() con
     if (!loggedIn())
         return {};
     return SyncAccess{m_config.projectUrl + "/auth/v1", m_userId,
-                      m_accessExpiry.hasExpired() ? QByteArray() : m_access.toLatin1(), m_session};
+                      m_refreshPending || m_accessExpiry.hasExpired() ? QByteArray()
+                                                                      : m_access.toLatin1(),
+                      m_session};
 }
 
 bool OnlineAuthService::refreshForSync()
 {
     if (!loggedIn() || m_refresh.isEmpty())
         return false;
+    if (m_refreshPending && (busy() || m_refreshTimer.isActive()))
+        return true;
+    m_refreshPending = true;
     restore();
-    return busy();
+    return busy() || m_refreshTimer.isActive();
 }
 bool OnlineAuthService::checkInput(const QString &email, const QString &password,
                                    bool checkPassword)
@@ -240,7 +248,9 @@ void OnlineAuthService::request(const QString &path, const QJsonObject &body, Co
                 if (!transportOk || status < 200 || status >= 300 || body.size() > 65536 || !jsonOk)
                 {
                     emit failed(safeError(status, body));
-                    done({}, status >= 300 ? status : -1);
+                    const bool authError = jsonOk && status >= 400 && status < 500 &&
+                                           body.size() <= 65536;
+                    done(authError ? document.object() : QJsonObject{}, status >= 300 ? status : -1);
                     return;
                 }
                 done(document.object(), 0);
@@ -271,6 +281,8 @@ bool OnlineAuthService::acceptSession(const QJsonObject &data, bool remember,
         return false;
     }
     m_access = data.value("access_token").toString();
+    m_refreshPending = false;
+    m_refreshBackoff = 1000;
     m_accessExpiry.setRemainingTime(qint64(data.value("expires_in").toInt()) * 1000);
     if (!renewing || !loggedIn())
         ++m_session;
@@ -300,6 +312,8 @@ void OnlineAuthService::clearSession(bool forget)
 {
     ++m_session;
     m_refreshTimer.stop();
+    m_refreshPending = false;
+    m_refreshBackoff = 1000;
     m_access.clear();
     m_refresh.clear();
     m_userId.clear();
@@ -308,6 +322,12 @@ void OnlineAuthService::clearSession(bool forget)
     if (forget && m_store)
         m_store->clearApiKey();
     emit signedOut();
+}
+void OnlineAuthService::scheduleRefreshRetry()
+{
+    m_refreshPending = true;
+    m_refreshTimer.start(m_refreshBackoff);
+    m_refreshBackoff = qMin(60000, m_refreshBackoff * 2);
 }
 void OnlineAuthService::login(const QString &email, const QString &password, bool remember)
 {
@@ -430,7 +450,7 @@ void OnlineAuthService::restore()
         return;
     if (busy())
     {
-        if (loggedIn())
+        if (loggedIn() || m_refreshPending)
             m_refreshTimer.start(1000);
         return;
     }
@@ -439,12 +459,32 @@ void OnlineAuthService::restore()
         return;
     const bool remember = m_refresh.isEmpty() || m_remember;
     const QString previous = m_userId;
+    const auto generation = m_session;
+    m_refreshTimer.stop();
     request("token?grant_type=refresh_token", {{"refresh_token", refresh}},
-            [this, remember, previous](const QJsonObject &data, int code)
+            [this, remember, previous, generation](const QJsonObject &data, int code)
             {
+                if (generation != m_session)
+                    return;
                 if (code)
                 {
-                    clearSession(code == 400 || code == 401 || code == 403);
+                    const auto reason = data.value("error_code").toString();
+                    const bool rejected =
+                        code == 401 || code == 403 ||
+                        (code == 400 && (reason == "refresh_token_not_found" ||
+                                         reason == "refresh_token_already_used" ||
+                                         reason == "session_expired" || reason == "session_not_found" ||
+                                         data.value("error").toString() == "invalid_grant"));
+                    if (rejected)
+                        clearSession(true);
+                    else
+                        scheduleRefreshRetry();
+                    return;
+                }
+                if (!validSession(data))
+                {
+                    scheduleRefreshRetry();
+                    emit failed(QStringLiteral("认证响应不完整，已保留会话并等待重试。"));
                     return;
                 }
                 if (!previous.isEmpty() &&
@@ -455,8 +495,7 @@ void OnlineAuthService::restore()
                     emit failed(QStringLiteral("刷新后的账号不一致，已退出登录。"));
                     return;
                 }
-                if (!acceptSession(data, remember, {}, true))
-                    clearSession(false);
+                acceptSession(data, remember, {}, true);
             });
 }
 void OnlineAuthService::logout()

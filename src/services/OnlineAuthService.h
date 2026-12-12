@@ -83,6 +83,7 @@ class OnlineAuthService : public QObject
     bool acceptSession(const QJsonObject &data, bool remember, const QString &expectedEmail = {},
                        bool renewing = false);
     void clearSession(bool forget);
+    void scheduleRefreshRetry();
     QString m_root;
     Config m_config;
     QNetworkAccessManager *m_network;
@@ -94,6 +95,8 @@ class OnlineAuthService : public QObject
     QDeadlineTimer m_accessExpiry;
     quint64 m_session = 0;
     QTimer m_refreshTimer;
+    bool m_refreshPending = false;
+    int m_refreshBackoff = 1000;
     int m_timeoutMs;
 };
 } // namespace lingya
