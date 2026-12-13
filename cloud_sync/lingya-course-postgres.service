@@ -1,0 +1,19 @@
+[Unit]
+Description=Lingya course PostgreSQL with verified data disk
+BindsTo=docker.service
+PartOf=docker.service
+After=docker.service
+RequiresMountsFor=/mnt/lingya-course
+
+[Service]
+Type=exec
+WorkingDirectory=/opt/course_db
+EnvironmentFile=/opt/course_db/database.env
+ExecStart=/usr/bin/python3 /opt/course_db/check_deployment.py postgres
+ExecStop=/usr/bin/python3 /opt/course_db/check_deployment.py stop-postgres
+Restart=always
+RestartSec=10s
+TimeoutStopSec=45s
+
+[Install]
+WantedBy=multi-user.target docker.service

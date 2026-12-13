@@ -26,6 +26,6 @@ python -m uvicorn cloud_sync.api:create_app --factory --host 127.0.0.1 --port 80
 
 ## 部署模板
 
-`Dockerfile` 从仓库根构建。Compose 模板通过 `LINGYA_API_IMAGE` 与 `LINGYA_POSTGRES_IMAGE` 引用预先构建并核验的镜像。上线前固定镜像摘要，在隔离环境先运行迁移、版本冲突及备份恢复测试。数据库只接内部网络，API 默认没有宿主机端口。启用独立 Caddy 后，TCP 443 默认绑定宿主机回环地址，用于内验。
+`Dockerfile` 从仓库根构建，运行镜像只复制列明的 Python 模块和迁移。上线使用固定镜像摘要，在隔离环境先运行镜像内容、迁移、版本冲突及备份恢复测试。PostgreSQL 由专用 systemd 单元启动和重启，每次启动前核验已挂载的数据盘身份。数据库只接内部网络，API 默认没有宿主机端口。通过 `compose.https.yml` 启用独立 Caddy 时，启动程序会校验实际绑定地址，内验使用宿主机回环。
 
 香港机的配置、凭据检查、分步启动、只读备份、恢复和公网变更窗口见 [香港服务器云同步上线指南](香港服务器云同步上线指南.md)。

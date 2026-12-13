@@ -1,0 +1,32 @@
+services:
+  caddy:
+    image: ${LINGYA_CADDY_IMAGE:?填写已验证的 Caddy 镜像摘要}
+    mem_limit: 96m
+    cpus: 0.35
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    restart: unless-stopped
+    environment:
+      SYNC_DOMAIN: ${LINGYA_SYNC_DOMAIN:?填写同步服务的证书域名}
+    ports:
+      - target: 443
+        published: "443"
+        host_ip: ${LINGYA_HTTPS_BIND_IP:-127.0.0.1}
+        protocol: tcp
+    volumes:
+      - type: bind
+        source: ./Caddyfile
+        target: /etc/caddy/Caddyfile
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${LINGYA_CERTS_DIRECTORY:-./certificates}
+        target: /run/certs
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [application]

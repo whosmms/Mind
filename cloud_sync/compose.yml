@@ -7,11 +7,12 @@ x-logging: &logging
 
 services:
   postgres:
+    profiles: [database]
     image: ${LINGYA_POSTGRES_IMAGE:?填写已验证的 PostgreSQL 镜像版本}
     mem_limit: 512m
     cpus: 1.0
     logging: *logging
-    restart: unless-stopped
+    restart: "no"
     command: [postgres, -c, shared_buffers=128MB, -c, max_connections=20]
     environment:
       POSTGRES_DB: lingya
@@ -42,9 +43,6 @@ services:
     mem_limit: 128m
     cpus: 0.5
     logging: *logging
-    depends_on:
-      postgres:
-        condition: service_healthy
     command: [python, -m, cloud_sync.migrate]
     environment:
       MIGRATION_DATABASE_URL_FILE: /run/secrets/migration_dsn
@@ -59,9 +57,6 @@ services:
     cpus: 0.75
     logging: *logging
     restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
     environment:
       DATABASE_URL_FILE: /run/secrets/runtime_dsn
       SUPABASE_URL: ${LINGYA_SUPABASE_URL:?填写 Supabase 项目源站}
@@ -77,36 +72,6 @@ services:
       interval: 15s
       timeout: 3s
       retries: 3
-
-  caddy:
-    profiles: [public-https]
-    image: ${LINGYA_CADDY_IMAGE:-caddy:2.10.2}
-    mem_limit: 96m
-    cpus: 0.35
-    logging: *logging
-    restart: unless-stopped
-    depends_on:
-      sync-api:
-        condition: service_healthy
-    environment:
-      SYNC_DOMAIN: ${LINGYA_SYNC_DOMAIN:-sync.invalid}
-    ports:
-      - target: 443
-        published: "443"
-        host_ip: ${LINGYA_HTTPS_BIND_IP:-127.0.0.1}
-        protocol: tcp
-    volumes:
-      - type: bind
-        source: ./Caddyfile
-        target: /etc/caddy/Caddyfile
-        read_only: true
-      - type: bind
-        source: ${LINGYA_CERTS_DIRECTORY:-./certificates}
-        target: /run/certs
-        read_only: true
-        bind:
-          create_host_path: false
-    networks: [application]
 
 networks:
   application:
