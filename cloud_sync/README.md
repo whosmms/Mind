@@ -26,8 +26,6 @@ python -m uvicorn cloud_sync.api:create_app --factory --host 127.0.0.1 --port 80
 
 ## 部署模板
 
-`Dockerfile` 从仓库根构建。Compose 模板通过 `LINGYA_API_IMAGE` 与 `LINGYA_POSTGRES_IMAGE` 引用预先构建并核验的镜像。上线前固定镜像摘要，在其他环境先运行迁移、版本冲突及备份恢复测试。带 `public-https` 的代理才会发布 TCP 443。证书文件由独立 DNS-01 流程签发并挂载。默认服务没有公网映射，数据库只接内部网络。
+`Dockerfile` 从仓库根构建。Compose 模板通过 `LINGYA_API_IMAGE` 与 `LINGYA_POSTGRES_IMAGE` 引用预先构建并核验的镜像。上线前固定镜像摘要，在隔离环境先运行迁移、版本冲突及备份恢复测试。数据库只接内部网络，API 默认没有宿主机端口。启用独立 Caddy 后，TCP 443 默认绑定宿主机回环地址，用于内验。
 
-在批准上线后核对专用数据盘挂载、端口及负载，再提供 `LINGYA_DB_DATA` 和 `secrets/` 文件。使用 `migration` 配置显式运行迁移。普通 API 使用 `lingya_api`，备份使用只读的 `lingya_backup`。以 `pg_dump` 创建加密备份，并在独立库使用 `pg_restore` 演练，打开下载的工程并核对历史和 SHA-256。回退时先停用课设独立代理，再按 `lingya-course` 项目范围停止课设服务，保留数据库目录。
-
-当前交付包含本地实现和部署模板。服务器容量、域名证书、防火墙、采集基线及异机恢复在未来获准的上线阶段核验。
+香港机的配置、凭据检查、分步启动、只读备份、恢复和公网变更窗口见 [香港服务器云同步上线指南](香港服务器云同步上线指南.md)。

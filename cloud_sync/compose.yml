@@ -23,9 +23,15 @@ services:
         target: /var/lib/postgresql/data
         bind:
           create_host_path: false
+      - type: bind
+        source: ${LINGYA_DB_MOUNT_PROOF:?填写数据盘上专用标记文件的绝对路径}
+        target: /run/lingya-db-mount-proof
+        read_only: true
+        bind:
+          create_host_path: false
     networks: [database]
     healthcheck:
-      test: [CMD, pg_isready, -U, postgres, -d, lingya]
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres, -d, lingya]
       interval: 10s
       timeout: 3s
       retries: 8
@@ -87,6 +93,7 @@ services:
     ports:
       - target: 443
         published: "443"
+        host_ip: ${LINGYA_HTTPS_BIND_IP:-127.0.0.1}
         protocol: tcp
     volumes:
       - type: bind
