@@ -68,6 +68,7 @@ bool CommandService::canRedo() const {
 void CommandService::undo() {
     if (m_stack.canUndo()) {
         m_stack.undo();   // 逐命令undo恢复数据（applySnapshot不发信号，D-M0-13）
+        m_document->checkSavedState();
         m_document->notifyChanged();
     }
 }
@@ -75,6 +76,7 @@ void CommandService::undo() {
 void CommandService::redo() {
     if (m_stack.canRedo()) {
         m_stack.redo();
+        m_document->checkSavedState();
         m_document->notifyChanged();
     }
 }

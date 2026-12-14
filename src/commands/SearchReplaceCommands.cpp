@@ -44,9 +44,16 @@ AppError tooLong(const QString &field, int limit)
             QStringLiteral("替换后%1超过%2个字符，请缩短替换文字。").arg(field).arg(limit)};
 }
 
-QString excerpt(const QString &text, qsizetype start)
+QString excerpt(const QString &text, qsizetype start, bool markSpaces)
 {
-    QString sample = text.mid(start, 64).simplified();
+    if (start > 0 && start < text.size() && text.at(start).isLowSurrogate())
+        --start;
+    QString sample = text.mid(start, 64);
+    if (!sample.isEmpty() && sample.back().isHighSurrogate())
+        sample.chop(1);
+    sample.replace('\n', QChar(0x21B5)).replace('\t', QChar(0x21E5));
+    if (markSpaces)
+        sample.replace(' ', QChar(0x2420));
     if (start > 0)
         sample.prepend(QStringLiteral("…"));
     if (text.size() > start + 64)
@@ -87,8 +94,10 @@ SearchReplaceCommands::preview(const QString &input, const QString &replacement,
                    before[firstDifference] == after[firstDifference])
                 ++firstDifference;
             const auto start = qMax<qsizetype>(0, firstDifference - 18);
+            const bool markSpaces = before.simplified() == after.simplified();
             plan.m_examples.append(QStringLiteral("%1　%2 → %3")
-                                       .arg(label, excerpt(before, start), excerpt(after, start)));
+                                       .arg(label, excerpt(before, start, markSpaces),
+                                            excerpt(after, start, markSpaces)));
         }
         return previewSize <= Limits::kMaxFileBytes;
     };

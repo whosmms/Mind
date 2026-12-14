@@ -16,6 +16,7 @@ class TstSearch : public QObject
     void reportsLimitAndCaseFolding();
     void emptyIsReadOnly();
     void batchReplacementIsOneTransaction();
+    void previewDistinguishesWhitespace();
     void replacementRejectsOversizeAndStalePlans();
     void selectedTaskSynchronizesLegacyTitles();
     void scopeProtectsLinkedTopicOnAnotherSheet();
@@ -88,6 +89,25 @@ void TstSearch::emptyIsReadOnly()
     SearchService::find(project, "骨");
     QCOMPARE(ProjectJson::toJson(project), json);
 }
+void TstSearch::previewDistinguishesWhitespace()
+{
+    auto project = ProjectFactory::createMindmap(QStringLiteral("预览"));
+    auto &tree = std::get<TreeSheet>(project.sheets.first());
+    tree.nodes[tree.rootId].note = QStringLiteral("甲 乙");
+    ProjectDocument doc;
+    doc.replaceProject(project);
+    CommandService commands(&doc);
+    SearchReplaceCommands search(&commands, &doc);
+    const auto preview = search.preview(QStringLiteral("甲 乙"), QStringLiteral("甲  乙"));
+    QVERIFY(std::holds_alternative<SearchReplaceCommands::Plan>(preview));
+    const auto &plan = std::get<SearchReplaceCommands::Plan>(preview);
+    QCOMPARE(plan.examples().size(), 1);
+    QVERIFY(plan.examples().first().contains(QStringLiteral("甲␠乙 → 甲␠␠乙")));
+    QVERIFY(std::holds_alternative<bool>(search.apply(plan)));
+    const auto &result = std::get<TreeSheet>(doc.project().sheets.first());
+    QCOMPARE(result.nodes.value(result.rootId).note, QStringLiteral("甲  乙"));
+}
+
 void TstSearch::batchReplacementIsOneTransaction()
 {
     ProjectDocument document;

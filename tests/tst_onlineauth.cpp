@@ -119,6 +119,7 @@ void TstOnlineAuth::bundledSignUpWithoutSetup()
     OnlineAccountDialog dialog(&service);
     QVERIFY(dialog.findChild<QPushButton *>("onlineLogin")->isEnabled());
     dialog.findChild<QTabWidget *>("onlineAuthTabs")->setCurrentIndex(1);
+    QCOMPARE(dialog.findChild<QLabel *>("onlineAuthTitle")->text(), QStringLiteral("注册灵芽思维"));
     auto *signup = dialog.findChild<QPushButton *>("onlineSignUp");
     QVERIFY(signup->isEnabled());
     dialog.findChild<QLineEdit *>("onlineSignEmail")->setText("reader@example.com");
@@ -138,6 +139,8 @@ void TstOnlineAuth::bundledSignUpWithoutSetup()
 
     auto *code = dialog.findChild<QLineEdit *>("onlineSignCode");
     auto *confirm = dialog.findChild<QPushButton *>("onlineConfirm");
+    QVERIFY(confirm->property("primary").toBool());
+    QVERIFY(!signup->property("primary").toBool());
     network.replies << Reply{403, R"({"code":"otp_expired"})"} << Reply{} << good();
     code->setText("111111");
     confirm->click();

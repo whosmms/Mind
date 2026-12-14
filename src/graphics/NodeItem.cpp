@@ -284,10 +284,16 @@ void NodeItem::enableAddHandle()
     if (m_addHandle)
         return;
     setAcceptHoverEvents(true);
+    // 覆盖节点到加号之间的空隙。悬停不中断，端口仍处于更高层并优先响应。
+    auto *bridge = new QGraphicsRectItem(QRectF(m_rect.right() - 2, -10, 21, 20), this);
+    bridge->setPen(Qt::NoPen);
+    bridge->setAcceptedMouseButtons(Qt::NoButton);
+    bridge->setAcceptHoverEvents(true);
     auto *circle = new QGraphicsEllipseItem(QRectF(m_rect.right() + 9, -10, 20, 20), this);
     circle->setPen(QPen(QColor("#247A62"), 1));
     circle->setBrush(QColor("#F0F8F4"));
     circle->setData(0x21C5, true);
+    circle->setAcceptHoverEvents(true);
     circle->setZValue(8);
     circle->setToolTip(QStringLiteral("点击添加并连接新节点"));
     circle->setCursor(Qt::PointingHandCursor);
@@ -299,7 +305,7 @@ void NodeItem::enableAddHandle()
     plus->setPos(circle->rect().center() - plus->boundingRect().center());
     plus->setData(0x21C5, true);
     m_addHandle = circle;
-    circle->setVisible(isSelected() || m_hovered);
+    circle->setVisible(m_editing || isSelected() || m_hovered);
 }
 void NodeItem::setFoldHandle(int children, bool collapsed)
 {
@@ -336,7 +342,7 @@ void NodeItem::setFoldHandle(int children, bool collapsed)
 QVariant NodeItem::itemChange(GraphicsItemChange change, const QVariant &value)
 {
     if (change == ItemSelectedHasChanged && m_addHandle)
-        m_addHandle->setVisible(value.toBool() || m_hovered);
+        m_addHandle->setVisible(m_editing || value.toBool() || m_hovered);
     return QGraphicsItem::itemChange(change, value);
 }
 void NodeItem::hoverEnterEvent(QGraphicsSceneHoverEvent *)
@@ -349,7 +355,7 @@ void NodeItem::hoverLeaveEvent(QGraphicsSceneHoverEvent *)
 {
     m_hovered = false;
     if (m_addHandle)
-        m_addHandle->setVisible(isSelected());
+        m_addHandle->setVisible(m_editing || isSelected());
 }
 
 } // namespace lingya

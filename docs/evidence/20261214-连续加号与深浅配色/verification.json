@@ -1,0 +1,151 @@
+{
+  "sourceCommit": "1020dbdf9a29ce8d1c4c366f661eb0a643274ea0",
+  "accountButtonVisibility": [
+    {
+      "case": "TstUi::topRightAccountShowsPreview(wide)",
+      "at63f0d1c": "FAIL",
+      "after": "PASS"
+    },
+    {
+      "case": "TstUi::topRightAccountShowsPreview(narrow-with-local-account)",
+      "at63f0d1c": "FAIL",
+      "after": "PASS"
+    }
+  ],
+  "navigationTextContrast": [
+    {
+      "bg": "#153F36",
+      "fg": "#F7FFFA",
+      "ratio": 11.49
+    },
+    {
+      "bg": "#184D3F",
+      "fg": "#F7FFFA",
+      "ratio": 9.5
+    },
+    {
+      "bg": "#216A56",
+      "fg": "#F7FFFA",
+      "ratio": 6.33
+    },
+    {
+      "bg": "#102A26",
+      "fg": "#F7FFFA",
+      "ratio": 14.94
+    },
+    {
+      "bg": "#143831",
+      "fg": "#F7FFFA",
+      "ratio": 12.59
+    },
+    {
+      "bg": "#23594B",
+      "fg": "#F7FFFA",
+      "ratio": 7.93
+    },
+    {
+      "bg": "#392D52",
+      "fg": "#F7FFFA",
+      "ratio": 12.35
+    },
+    {
+      "bg": "#645289",
+      "fg": "#F7FFFA",
+      "ratio": 6.64
+    },
+    {
+      "bg": "#453567",
+      "fg": "#F7FFFA",
+      "ratio": 10.54
+    }
+  ],
+  "baseline": "df9ee189b717897a6eb7dae70ded45be1ca674bf",
+  "targetedRegression": [
+    {
+      "case": "TstUi::canvasPlusKeepsNewNode(start)",
+      "before": "FAIL",
+      "beforePreviewEdgeFix": "FAIL",
+      "after": "PASS"
+    },
+    {
+      "case": "TstUi::canvasPlusKeepsNewNode(default-click)",
+      "before": "FAIL",
+      "beforePreviewEdgeFix": "FAIL",
+      "after": "PASS"
+    },
+    {
+      "case": "TstUi::canvasPlusKeepsNewNode(hover-chain)",
+      "before": "FAIL",
+      "beforePreviewEdgeFix": "FAIL",
+      "after": "PASS"
+    },
+    {
+      "case": "TstUi::canvasPlusKeepsNewNode(custom)",
+      "before": "FAIL",
+      "beforePreviewEdgeFix": "FAIL",
+      "after": "PASS"
+    },
+    {
+      "case": "TstUi::canvasPlusKeepsNewNode(decision)",
+      "before": "FAIL",
+      "beforePreviewEdgeFix": "FAIL",
+      "after": "PASS"
+    },
+    {
+      "case": "TstUi::canvasPlusKeepsNewNode(io)",
+      "before": "FAIL",
+      "beforePreviewEdgeFix": "FAIL",
+      "after": "PASS"
+    },
+    {
+      "case": "TstUi::canvasPlusKeepsNewNode(tree)",
+      "before": "FAIL",
+      "beforePreviewEdgeFix": "N/A",
+      "after": "PASS"
+    }
+  ],
+  "nativeWindows": [
+    {
+      "name": "native-125",
+      "screenshots": 47,
+      "ui": "Totals: 29 passed, 0 failed, 0 skipped, 0 blacklisted, 7032ms",
+      "auth": "Totals: 4 passed, 0 failed, 0 skipped, 0 blacklisted, 276ms"
+    },
+    {
+      "name": "native-150",
+      "screenshots": 47,
+      "ui": "Totals: 29 passed, 0 failed, 0 skipped, 0 blacklisted, 8060ms",
+      "auth": "Totals: 4 passed, 0 failed, 0 skipped, 0 blacklisted, 304ms"
+    }
+  ],
+  "entryFiles": 22,
+  "installation": {
+    "success": true,
+    "installedFilesVerified": 192,
+    "portableFilesVerified": 192,
+    "blockedForeignDirectory": true,
+    "reinstallPreservedUnknownFile": true,
+    "uninstallPreservedUnknownFile": true
+  },
+  "packages": [
+    {
+      "path": "LingyaMind-Dev-1020dbd-Portable.zip",
+      "bytes": 18496763,
+      "sha256": "A0871E8590E297C29CCA9F88D441711B8E8888F30A5E8D744FDE4D6F81DEC3AE"
+    },
+    {
+      "path": "LingyaMind-Dev-1020dbd-Setup.exe",
+      "bytes": 14915129,
+      "sha256": "7AADB3BCE2FD82F1510979AEC09E839FDA793C74ED19F194B58183807CE51300"
+    }
+  ],
+  "published": false,
+  "bundledLogin": true,
+  "archiveScan": {
+    "total": 192,
+    "nested": 425,
+    "loginConfigFiles": 1,
+    "unexpectedNames": 0,
+    "secretPatterns": 0
+  }
+}

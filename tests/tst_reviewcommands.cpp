@@ -199,6 +199,7 @@ void TstReviewCommands::gradePreservesEditHistory()
     ReviewCommands review(&service, &document);
 
     const ID cardId = std::get<ID>(review.addCard(document.project().activeSheetId, rootId));
+    document.setClean();
     QVERIFY(std::holds_alternative<bool>(service.applyEdit(
         QStringLiteral("改工程名"), [](Project &p) { p.title = QStringLiteral("新名字"); })));
     for (int day : {1, 3, 7, 15})
@@ -210,6 +211,7 @@ void TstReviewCommands::gradePreservesEditHistory()
     QCOMPARE(document.project().cards.first().reviewIntervalDays.value_or(0), 1);
     service.undo();
     QCOMPARE(document.project().title, project.title);
+    QVERIFY(document.isModified()); // 复习进度仍需保存。
     QCOMPARE(document.project().cards.first().reviewIntervalDays.value_or(0), 1);
     QVERIFY(std::holds_alternative<bool>(review.gradeCard(cardId, ReviewMark::Reviewed)));
     QCOMPARE(document.project().cards.first().reviewIntervalDays.value_or(0), 3);

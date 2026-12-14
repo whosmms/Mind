@@ -68,13 +68,16 @@ class CloudBrowser : public QDialog
         m_previous =
             button(pages, QStringLiteral("上一页"), [this] { fetch(qMax(0, m_offset - 50)); });
         m_next = button(pages, QStringLiteral("下一页"), [this] { fetch(m_nextOffset); });
-        button(pages, QStringLiteral("刷新"), [this] { fetch(m_offset); });
+        m_refresh = button(pages, QStringLiteral("刷新"), [this] { fetch(m_offset, true); });
+        m_refresh->setObjectName("cloudRefresh");
         column->addLayout(pages);
         auto *actions = new QHBoxLayout;
         m_open = button(actions, QStringLiteral("下载并打开"), [this] { downloadCurrent(); });
         m_history = button(actions, QStringLiteral("云端历史"), [this] { history(); });
+        m_history->setObjectName("cloudHistory");
         m_restore =
             button(actions, QStringLiteral("恢复所选版本"), [this] { mutate(Change::Restore); });
+        m_restore->setObjectName("cloudRestore");
         m_delete =
             button(actions, QStringLiteral("移至云端回收"), [this] { mutate(Change::Delete); });
         m_purge =
@@ -119,6 +122,7 @@ class CloudBrowser : public QDialog
     void updateButtons()
     {
         const bool active = m_sync->session() == m_session && !m_sync->paused() && !m_busy;
+        m_rows->setEnabled(active);
         const auto selected = selection();
         const bool versions = !m_project.isEmpty();
         const bool available = active && !selected.isEmpty();
@@ -138,6 +142,7 @@ class CloudBrowser : public QDialog
         m_purge->setVisible(!versions && deleted && !purged);
         m_purge->setEnabled(available && deleted && !purged);
         m_previous->setEnabled(active && m_offset > 0);
+        m_refresh->setEnabled(active);
         m_next->setEnabled(active && m_nextOffset >= 0);
         if (m_sync->session() != m_session)
             m_message->setText(QStringLiteral("账号已切换，请关闭后重新打开云端工程。"));
@@ -167,18 +172,23 @@ class CloudBrowser : public QDialog
                         });
     }
 
-    void fetch(int offset)
+    void fetch(int offset, bool refresh = false)
     {
         if (m_busy)
             return;
         const auto path = m_project.isEmpty()
                               ? QStringLiteral("/v1/projects")
                               : QStringLiteral("/v1/projects/%1/versions").arg(m_project);
-        m_rows->clear();
-        m_nextOffset = -1;
+        const auto key = m_project.isEmpty() ? QStringLiteral("id") : QStringLiteral("revision");
+        const auto previous = selection().value(key);
+        if (!refresh)
+        {
+            m_rows->clear();
+            m_nextOffset = -1;
+        }
         m_offset = offset;
         send("GET", path + QStringLiteral("?limit=50&offset=%1").arg(offset), {}, {},
-             [this](const SyncService::Response &response)
+             [this, key, previous, refresh](const SyncService::Response &response)
              {
                  const auto page = QJsonDocument::fromJson(response.content).object();
                  if (!page.value("items").isArray())
@@ -186,6 +196,8 @@ class CloudBrowser : public QDialog
                      m_message->setText(QStringLiteral("云端列表格式无效。"));
                      return;
                  }
+                 m_rows->clear();
+                 int selectedRow = -1;
                  for (const auto &value : page.value("items").toArray())
                  {
                      const auto item = value.toObject();
@@ -212,13 +224,19 @@ class CloudBrowser : public QDialog
                                                  .arg(date.left(19).replace('T', ' '), storage),
                                              m_rows);
                      row->setData(Qt::UserRole, item);
+                     if (refresh && item.value(key) == previous)
+                         selectedRow = m_rows->row(row);
                  }
                  m_nextOffset = page.value("next_offset").toInt(-1);
                  m_message->setText(m_rows->count()
                                         ? QStringLiteral("第 %1 页").arg(m_offset / 50 + 1)
                                         : QStringLiteral("没有可显示的工程或版本。"));
                  if (m_rows->count())
-                     m_rows->setCurrentRow(0);
+                 {
+                     m_rows->setCurrentRow(refresh ? selectedRow : 0);
+                     if (refresh && selectedRow < 0)
+                         m_message->setText(QStringLiteral("列表已刷新，请重新选择工程或版本。"));
+                 }
              });
     }
 
@@ -262,7 +280,8 @@ class CloudBrowser : public QDialog
         switch (change)
         {
             case Change::Restore:
-                text = QStringLiteral("将所选历史内容恢复成新的云端版本？");
+                text = QStringLiteral("将第 %1 版恢复为新的云端版本？本机文件不会被覆盖。")
+                           .arg(selected.value("revision").toInteger());
                 break;
             case Change::Delete:
                 text = QStringLiteral("将此工程移到云端回收站？回收站版本仍计入账号容量。");
@@ -298,7 +317,8 @@ class CloudBrowser : public QDialog
     Download m_download;
     QLabel *m_message;
     QListWidget *m_rows;
-    QPushButton *m_back, *m_previous, *m_next, *m_open, *m_history, *m_restore, *m_delete, *m_purge;
+    QPushButton *m_back, *m_previous, *m_next, *m_refresh, *m_open, *m_history, *m_restore,
+        *m_delete, *m_purge;
     QString m_project;
     QByteArray m_projectEtag;
     int m_offset = 0, m_nextOffset = -1;

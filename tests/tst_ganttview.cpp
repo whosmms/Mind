@@ -34,6 +34,7 @@ private slots:
   void setPixelsPerDayFallsBackToDefault();
   void progressFillsBar();
   void dependencyDrawsArrow();
+  void consecutiveDaysEnterFromLeft();
   void timeAxisDrawsTicks();
   void showsTaskTitlesTodayAndWeekends();
   void rowForTaskMatchesTableOrder();
@@ -238,6 +239,29 @@ void TstGanttView::dependencyDrawsArrow() {
     view.setTasks({pred, succ});
     QCOMPARE(barItemCount(view), 2);
     QCOMPARE(typeCount(view, QGraphicsPathItem::Type), 1);   // 依赖折线
+}
+
+void TstGanttView::consecutiveDaysEnterFromLeft()
+{
+    Task pred = makeTask("A", QDate(2026, 6, 1), QDate(2026, 6, 1));
+    Task succ = makeTask("B", QDate(2026, 6, 2), QDate(2026, 6, 2));
+    succ.predecessorIds = {pred.id};
+    for (const int scale : {12, 24, 80})
+    {
+        GanttView view;
+        view.setPixelsPerDay(scale);
+        view.setTasks({pred, succ});
+        QPainterPath line;
+        for (auto *item : view.scene()->items())
+            if (auto *path = dynamic_cast<QGraphicsPathItem *>(item))
+                line = path->path();
+        QVERIFY(line.elementCount() >= 3);
+        const auto last = line.elementAt(line.elementCount() - 1);
+        const auto previous = line.elementAt(line.elementCount() - 2);
+        QCOMPARE(previous.y, last.y);
+        QVERIFY(previous.x < last.x);
+        QVERIFY(line.elementAt(1).x > line.elementAt(0).x);
+    }
 }
 
 void TstGanttView::timeAxisDrawsTicks() {

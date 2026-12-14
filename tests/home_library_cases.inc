@@ -245,7 +245,9 @@ void TstUi::homeRecentSearchKeepsUnsavedProject()
     auto *list = window.findChild<QListWidget *>("homeRecentFiles");
     QVERIFY(search && list && search->isVisible());
     list->setFocus();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
     QTRY_VERIFY(list->hasFocus());
+    QTRY_COMPARE(QGuiApplication::focusWindow(), window.windowHandle());
     QTest::keyClick(list, Qt::Key_F, Qt::ControlModifier);
     QTRY_VERIFY(search->hasFocus());
     search->setText(QStringLiteral("项目计划"));

@@ -25,6 +25,7 @@
 #include <QSlider>
 #include <QStackedWidget>
 #include <QStatusBar>
+#include <QStylePainter>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTimer>
@@ -41,6 +42,29 @@ namespace
 constexpr int kNarrowRibbonWidth = 1120;
 constexpr int kFullRibbonMinimumHeight = 132;
 
+class ChromeButton final : public QToolButton
+{
+  public:
+    using QToolButton::QToolButton;
+
+  protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        if (!isEnabled() || palette().buttonText().color().lightness() < 145 || icon().isNull())
+            return QToolButton::paintEvent(event);
+        QStyleOptionToolButton option;
+        initStyleOption(&option);
+        auto tinted = option.icon.pixmap(option.iconSize, devicePixelRatioF());
+        QPainter ink(&tinted);
+        ink.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        ink.fillRect(tinted.rect(), QColor("#85DDB9"));
+        ink.end();
+        option.icon = QIcon(tinted);
+        QStylePainter painter(this);
+        painter.drawComplexControl(QStyle::CC_ToolButton, option);
+    }
+};
+
 QToolButton *actionButton(QAction *action, const QString &label, Glyph glyph, QWidget *parent,
                           bool compact = false)
 {
@@ -54,7 +78,7 @@ QToolButton *actionButton(QAction *action, const QString &label, Glyph glyph, QW
     if (!action->shortcut().isEmpty())
         hint += QStringLiteral(" · ") + action->shortcut().toString(QKeySequence::NativeText);
     action->setToolTip(hint);
-    auto *button = new QToolButton(parent);
+    auto *button = new ChromeButton(parent);
     button->setObjectName(QStringLiteral("chrome_") + action->objectName());
     button->setDefaultAction(action);
     // 同一动作可出现在多个入口；短标签属于按钮，不回写共享QAction。
@@ -216,7 +240,7 @@ void installDockTitle(QDockWidget *dock)
 
 void MainWindow::buildEditorChrome()
 {
-    auto *account = new QToolButton(menuBar());
+    auto *account = new ChromeButton(menuBar());
     account->setObjectName("accountCornerButton");
     m_onlineAccountAction->setIcon(chromeIcon(Glyph::Account));
     account->setDefaultAction(m_onlineAccountAction);
@@ -270,8 +294,10 @@ void MainWindow::buildEditorChrome()
     row->addWidget(tabs, 1);
     connect(tabs, &QTabWidget::currentChanged, tabs,
             [tabs] { QTimer::singleShot(0, tabs, [tabs] { fitRibbonGroups(tabs); }); });
-    auto *more = new QToolButton(shell);
+    auto *more = new ChromeButton(shell);
     more->setObjectName("ribbonMore");
+    more->setIcon(chromeIcon(Glyph::Grid));
+    more->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     more->setText(QStringLiteral("更多"));
     more->setAccessibleName(QStringLiteral("更多编辑命令"));
     more->setPopupMode(QToolButton::InstantPopup);
@@ -681,12 +707,13 @@ void MainWindow::updateEditorChrome()
         auto *outline = findChild<QDockWidget *>("outlineDock");
         if (gantt)
         {
-            m_restoreOutlineAfterGantt = !outline->isHidden();
+            m_restoreOutlineAfterGantt = !outline->isHidden() || m_restoreOutlineAfterNarrow;
             outline->hide();
         }
         else if (previousMode == QStringLiteral("甘特图") && m_restoreOutlineAfterGantt)
         {
-            outline->show();
+            m_restoreOutlineAfterNarrow = m_narrowOutline;
+            outline->setVisible(!m_narrowOutline);
         }
         outline->toggleViewAction()->setEnabled(!gantt);
     }
@@ -825,6 +852,25 @@ void MainWindow::resizeEditorChrome()
     if (!dock)
         return;
     const bool compact = width() < 1400;
+    const bool narrowOutline = width() < 880;
+    if (narrowOutline != m_narrowOutline)
+    {
+        m_narrowOutline = narrowOutline;
+        auto *outline = findChild<QDockWidget *>("outlineDock");
+        if (outline && !outline->isFloating() && outline->toggleViewAction()->isEnabled())
+        {
+            if (narrowOutline)
+            {
+                m_restoreOutlineAfterNarrow = !outline->isHidden();
+                outline->hide();
+            }
+            else if (m_restoreOutlineAfterNarrow)
+            {
+                outline->show();
+                m_restoreOutlineAfterNarrow = false;
+            }
+        }
+    }
     if (compact != m_compactChrome)
     {
         m_compactChrome = compact;
@@ -853,6 +899,10 @@ void MainWindow::resizeEditorChrome()
         for (int i = 0; i < tabs->count(); ++i)
         {
             auto *page = qobject_cast<QScrollArea *>(tabs->widget(i));
+            page->widget()->layout()->setSpacing(iconOnly ? 3 : 8);
+            for (auto *box : page->findChildren<QFrame *>())
+                if (box->property("ribbonGroup").toBool())
+                    box->layout()->setContentsMargins(iconOnly ? 4 : 8, 2, iconOnly ? 4 : 8, 0);
             page->setHorizontalScrollBarPolicy(iconOnly ? Qt::ScrollBarAlwaysOff
                                                         : Qt::ScrollBarAsNeeded);
             for (auto *caption : page->findChildren<QLabel *>("ribbonGroupCaption"))
@@ -875,9 +925,11 @@ void MainWindow::resizeEditorChrome()
     if (zoom && zoom->property("narrow") != QVariant(narrow))
     {
         zoom->setProperty("narrow", narrow);
-        findChild<QSlider *>("canvasZoomSlider")->setFixedWidth(narrow ? 72 : 108);
+        findChild<QToolButton *>("ribbonMore")
+            ->setToolButtonStyle(narrow ? Qt::ToolButtonTextOnly : Qt::ToolButtonTextBesideIcon);
+        findChild<QSlider *>("canvasZoomSlider")->setFixedWidth(narrow ? 68 : 108);
         zoom->findChild<QToolButton *>("chrome_fitTopic")
-            ->setToolButtonStyle(narrow ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+            ->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     }
     if (tabs)
     {

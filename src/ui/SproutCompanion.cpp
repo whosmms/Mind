@@ -4,6 +4,7 @@
 #include <QCursor>
 #include <QEnterEvent>
 #include <QKeyEvent>
+#include <QMainWindow>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -232,12 +233,17 @@ SproutCompanion::SproutCompanion(QWidget *parent) : QAbstractButton(parent), m_m
         const QPointF position = saved.toPointF();
         if (std::isfinite(position.x()) && std::isfinite(position.y()) && position.x() >= 0.0 &&
             position.x() <= 1.0 && position.y() >= 0.0 && position.y() <= 1.0)
+        {
             m_relativePosition = position;
+            m_customPosition = true;
+        }
     }
     m_animation.setInterval(80);
     connect(&m_animation, &QTimer::timeout, this, qOverload<>(&SproutCompanion::update));
     populateMenu();
     parent->installEventFilter(this);
+    if (auto *host = qobject_cast<QMainWindow *>(parent); host && host->centralWidget())
+        host->centralWidget()->installEventFilter(this);
     placeInWindow();
 }
 
@@ -261,6 +267,7 @@ void SproutCompanion::populateMenu()
             [this](QAction *action)
             {
                 m_relativePosition = action->data().toPointF();
+                m_customPosition = true;
                 placeInWindow();
                 QSettings().setValue(kPositionKey, m_relativePosition);
             });
@@ -374,13 +381,22 @@ void SproutCompanion::placeInWindow()
 {
     setFixedSize(fittedSize(m_preferredHeight));
     const auto room = parentWidget()->size() - size();
-    move(qRound(m_relativePosition.x() * room.width()),
-         qRound(m_relativePosition.y() * room.height()));
+    auto *host = qobject_cast<QMainWindow *>(parentWidget());
+    if (!m_customPosition && host && host->centralWidget())
+    {
+        const QRect area = host->centralWidget()->geometry();
+        move(qBound(0, area.right() + 1 - width() - 18, qMax(0, room.width())),
+             qBound(0, area.bottom() + 1 - height() - 18, qMax(0, room.height())));
+    }
+    else
+        move(qRound(m_relativePosition.x() * room.width()),
+             qRound(m_relativePosition.y() * room.height()));
     updateHitRegion();
 }
 
 void SproutCompanion::moveInsideWindow(const QPoint &position)
 {
+    m_customPosition = true;
     const auto room = parentWidget()->size() - size();
     move(qBound(0, position.x(), room.width()), qBound(0, position.y(), room.height()));
     if (room.width() > 0)
@@ -392,6 +408,9 @@ void SproutCompanion::moveInsideWindow(const QPoint &position)
 
 bool SproutCompanion::eventFilter(QObject *watched, QEvent *event)
 {
+    if (!m_customPosition && watched != parentWidget() &&
+        (event->type() == QEvent::Resize || event->type() == QEvent::Move))
+        placeInWindow();
     if (watched == parentWidget())
     {
         if (event->type() == QEvent::Resize)

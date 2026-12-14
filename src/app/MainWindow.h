@@ -12,6 +12,7 @@
 
 // Qt类前向声明必须位于全局作用域，不能进入lingya命名空间
 class QAction;
+class QNetworkAccessManager;
 class QMenu;
 class QGraphicsScene;
 class QGraphicsView;
@@ -59,7 +60,8 @@ class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
     // 可注入认证服务用于隔离协议测试；注入后生命周期归窗口管理。
-    explicit MainWindow(QWidget* parent = nullptr, OnlineAuthService* authService = nullptr);
+    explicit MainWindow(QWidget* parent = nullptr, OnlineAuthService* authService = nullptr,
+                        QNetworkAccessManager* syncTransport = nullptr);
     ~MainWindow() override;
     // 首页仅切换会话视图；选择模板/文件时才复用未保存保护与加载流程。
     void showHomePage();
@@ -177,7 +179,7 @@ private:
     };
     void beginCanvasTitle(TitleEditKind kind, const ID &nodeId,
                           const std::optional<QPointF> &position = std::nullopt);
-    bool finishCanvasTitle(bool accept, bool focusCanvas = false);
+    bool finishCanvasTitle(bool accept, bool focusCanvas = false, ID *createdId = nullptr);
     bool handleCanvasTitleEvent(QObject *watched, QEvent *event);
     void placeCanvasTitleEditor();
     bool navigateCanvas(int key);
@@ -329,6 +331,8 @@ private:
     bool m_compactChrome = false;
     bool m_restorePropertyDock = false;
     bool m_restoreOutlineAfterGantt = false;
+    bool m_narrowOutline = false;
+    bool m_restoreOutlineAfterNarrow = false;
     HomePage *m_homePage = nullptr;
     SproutCompanion *m_sprout = nullptr;
     QPointer<AiService> m_aiService;

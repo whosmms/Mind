@@ -3,6 +3,7 @@
 #include "document/ProjectDocument.h"
 #include "domain/Limits.h"
 #include "domain/ProjectFactory.h"
+#include "graphics/ActionIcon.h"
 #include "services/FileService.h"
 #include "services/OnlineAuthService.h"
 #include "services/SettingsService.h"
@@ -16,31 +17,22 @@
 #include <QDockWidget>
 #include <QFileInfo>
 #include <QMenu>
-#include <QPainter>
-#include <QPixmap>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QToolBar>
+#include <QToolButton>
 
 namespace lingya
 {
 void MainWindow::buildHomePage()
 {
     m_homePage = new HomePage(this);
+    connect(m_homePage, &HomePage::importRequested, this, &MainWindow::importMindMap);
     m_centralStack->addWidget(m_homePage);
     auto *home = new QAction(QStringLiteral("返回首页"), this);
     home->setObjectName("showHomePage");
     home->setIconText(QStringLiteral("首页"));
-    QPixmap picture(32, 32);
-    picture.fill(Qt::transparent);
-    QPainter painter(&picture);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(QPen(QColor("#247A62"), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    painter.drawLine(QPointF(4, 15), QPointF(16, 5));
-    painter.drawLine(QPointF(16, 5), QPointF(28, 15));
-    painter.drawRoundedRect(QRectF(8, 14, 16, 14), 2, 2);
-    painter.end();
-    home->setIcon(QIcon(picture));
+    home->setIcon(chromeIcon(Glyph::Home));
     connect(home, &QAction::triggered, this, &MainWindow::showHomePage);
     if (auto *fileMenu = qobject_cast<QMenu *>(findChild<QAction *>("newProject")->parent()))
         fileMenu->insertAction(fileMenu->actions().first(), home);
@@ -50,7 +42,28 @@ void MainWindow::buildHomePage()
     rail->setFloatable(false);
     rail->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
     rail->setIconSize(QSize(24, 24));
-    rail->addAction(home);
+    // 导航栏和浅色菜单复用同一命令，单独给深底按钮设置高对比图标。
+    const auto addNavigation = [rail](QAction *action, Glyph glyph)
+    {
+        rail->addAction(action);
+        auto *button = qobject_cast<QToolButton *>(rail->widgetForAction(action));
+        if (!button)
+            return;
+        const auto refresh = [button, glyph] { button->setIcon(chromeIcon(glyph, true)); };
+        QObject::connect(action, &QAction::changed, button, refresh);
+        refresh();
+    };
+    addNavigation(home, Glyph::Home);
+    auto *outline = findChild<QDockWidget *>("outlineDock")->toggleViewAction();
+    outline->setIcon(chromeIcon(Glyph::Outline));
+    outline->setIconText(QStringLiteral("大纲"));
+    outline->setToolTip(QStringLiteral("显示或收起主题大纲"));
+    addNavigation(outline, Glyph::Outline);
+    auto *properties = findChild<QDockWidget *>("propertyDock")->toggleViewAction();
+    properties->setIcon(chromeIcon(Glyph::Panel));
+    properties->setIconText(QStringLiteral("属性"));
+    properties->setToolTip(QStringLiteral("显示或收起属性面板"));
+    addNavigation(properties, Glyph::Panel);
     addToolBar(Qt::LeftToolBarArea, rail);
     connect(m_homePage, &HomePage::continueRequested, this, &MainWindow::returnFromHome);
     connect(m_homePage, &HomePage::preferencesRequested, this, &MainWindow::showPreferences);

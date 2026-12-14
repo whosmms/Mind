@@ -380,6 +380,7 @@ std::variant<ID, AppError> NodeCommands::addChild(const ID &sheetId, const ID &p
             node.parentId = parentId;
             node.order = maxOrder + 1;
             node.title = normalizedTitle;
+            node.style.shape = target->nodes.constFind(parentId)->style.shape;
             node.manualPosition = position;
             node.contentRevision = 1;
             target->nodes.insert(newId, node);

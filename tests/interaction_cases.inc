@@ -1188,6 +1188,158 @@ void TstUi::freeTreeMouseAndPlus()
     history->undo();
     captureInteraction(window, "01-自由分支与加号");
 }
+void TstUi::canvasPlusKeepsNewNode_data()
+{
+    QTest::addColumn<QString>("kind");
+    QTest::addColumn<QString>("shape");
+    QTest::addColumn<bool>("chain");
+    QTest::newRow("start") << QString("start") << QString("capsule") << true;
+    QTest::newRow("default-click") << QString("process") << QString("rect") << false;
+    QTest::newRow("hover-chain") << QString("process") << QString("rect") << true;
+    QTest::newRow("custom") << QString("custom") << QString("hexagon") << true;
+    QTest::newRow("decision") << QString("decision") << QString("diamond") << true;
+    QTest::newRow("io") << QString("io") << QString("parallelogram") << true;
+    QTest::newRow("tree") << QString("tree") << QString("cutRect") << true;
+}
+
+void TstUi::canvasPlusKeepsNewNode()
+{
+    QFETCH(QString, kind);
+    QFETCH(QString, shape);
+    QFETCH(bool, chain);
+    const bool tree = kind == "tree";
+    MainWindow window;
+    auto project = tree ? ProjectFactory::createMindmap(QStringLiteral("连续添加"))
+                        : ProjectFactory::createFlowchart(QStringLiteral("连续添加"));
+    ID source;
+    if (tree)
+    {
+        auto &sheet = std::get<TreeSheet>(project.sheets.first());
+        source = sheet.rootId;
+        sheet.nodes[source].style.shape = shape;
+    }
+    else
+    {
+        auto &sheet = std::get<FlowSheet>(project.sheets.first());
+        source = sheet.nodes.firstKey();
+        if (kind == "custom")
+            sheet.nodes[source].style.shape = shape;
+        else
+            sheet.nodes[source].role = kind;
+    }
+    loadEditorFixture(window, project);
+    window.resize(1366, 800);
+    window.show();
+    auto *view = window.findChild<QGraphicsView *>("topicPreview");
+    QCoreApplication::processEvents();
+    QTRY_VERIFY(view && view->isVisible() && view->viewport()->width() > 400);
+    auto *doc = window.findChild<ProjectDocument *>();
+    auto *history = window.findChild<CommandService *>();
+    const auto before = doc->sessionRevision();
+    const auto handle = [](NodeItem *node) -> QGraphicsItem *
+    {
+        for (auto *child : node->childItems())
+            if (child->data(0x21C5).isValid())
+                return child;
+        return nullptr;
+    };
+    auto *original = canvasNodes(view).value(source);
+    QVERIFY(original && handle(original));
+    QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier,
+                      view->mapFromScene(original->scenePos()));
+    auto *plus = handle(canvasNodes(view).value(source));
+    QVERIFY(plus && plus->isVisible());
+    QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier,
+                      view->mapFromScene(plus->sceneBoundingRect().center()));
+    QCOMPARE(doc->sessionRevision(), before);
+    auto pending = canvasNodes(view);
+    pending.remove(source);
+    QCOMPARE(pending.size(), 1);
+    auto *node = pending.first();
+    QCOMPARE(node->nodeStyle().shape, shape);
+    if (!tree)
+    {
+        // 鼠标进入标题编辑框会离开视口，预览连线仍须可见。
+        QEvent leave(QEvent::Leave);
+        QApplication::sendEvent(view->viewport(), &leave);
+        const auto items = view->scene()->items();
+        QVERIFY(std::any_of(items.cbegin(), items.cend(),
+                            [](QGraphicsItem *item)
+                            {
+                                return !item->parentItem() && item->data(0x21C1).isValid() &&
+                                       dynamic_cast<QGraphicsPathItem *>(item);
+                            }));
+    }
+    if (chain)
+    {
+        auto *next = handle(node);
+        QVERIFY(next);
+        const auto point = view->mapFromScene(next->sceneBoundingRect().center());
+        QVERIFY(view->viewport()->rect().contains(point));
+        QTest::mouseMove(view->viewport(), view->mapFromScene(node->scenePos()));
+        QTest::mouseMove(view->viewport(), point - QPoint(14, 0));
+        QTest::mouseMove(view->viewport(), point);
+        QVERIFY(next->isVisible());
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, point);
+        QCOMPARE(doc->sessionRevision(), before + 1);
+        QCOMPARE(canvasNodes(view).size(), 3);
+        if (kind == "start")
+            captureInteraction(window, QStringLiteral("连续加号-流程图"));
+    }
+    QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(20, 32));
+    QCoreApplication::processEvents();
+    const int count = chain ? 3 : 2;
+    QCOMPARE(doc->sessionRevision(), before + count - 1);
+    QCOMPARE(canvasNodes(view).size(), count);
+    for (auto *item : canvasNodes(view))
+        QCOMPARE(item->nodeStyle().shape, shape);
+    if (tree)
+    {
+        const auto &sheet = std::get<TreeSheet>(doc->project().sheets.first());
+        int grandchildren = 0;
+        for (const auto &n : sheet.nodes)
+            if (n.id != source && n.parentId != source)
+            {
+                QVERIFY(n.parentId && sheet.nodes.value(*n.parentId).parentId == source);
+                ++grandchildren;
+            }
+        QCOMPARE(grandchildren, 1);
+    }
+    else
+    {
+        const auto &sheet = std::get<FlowSheet>(doc->project().sheets.first());
+        QCOMPARE(sheet.edges.size(), count - 1);
+        QCOMPARE(sheet.edges.first().sourceId, source);
+        if (chain)
+            QCOMPARE(sheet.edges.last().sourceId, sheet.edges.first().targetId);
+        if (kind == "start")
+            QCOMPARE(sheet.nodes.value(sheet.edges.first().targetId).role, QString("process"));
+    }
+    history->undo();
+    QCOMPARE(canvasNodes(view).size(), count - 1);
+    history->redo();
+    QCOMPARE(canvasNodes(view).size(), count);
+    if (kind == "start")
+    {
+        const auto &sheet = std::get<FlowSheet>(doc->project().sheets.first());
+        auto *last = canvasNodes(view).value(sheet.edges.last().targetId);
+        QVERIFY(last && handle(last));
+        const auto revision = doc->sessionRevision();
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier,
+                          view->mapFromScene(last->scenePos()));
+        auto *add = handle(canvasNodes(view).value(sheet.edges.last().targetId));
+        QVERIFY(add && add->isVisible());
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier,
+                          view->mapFromScene(add->sceneBoundingRect().center()));
+        QCOMPARE(canvasNodes(view).size(), count + 1);
+        auto *editor = qobject_cast<QPlainTextEdit *>(window.focusWidget());
+        QVERIFY(editor && editor->objectName() == "canvasTitleEditor");
+        QTest::keyClick(editor, Qt::Key_Escape);
+        QCOMPARE(canvasNodes(view).size(), count);
+        QCOMPARE(doc->sessionRevision(), revision);
+    }
+}
+
 void TstUi::flowAutoRoutes_data()
 {
     QTest::addColumn<QPointF>("position");

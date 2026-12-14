@@ -5,7 +5,7 @@
 #include <array>
 namespace lingya
 {
-QIcon chromeIcon(Glyph glyph)
+QIcon chromeIcon(Glyph glyph, bool onDarkSurface)
 {
     // 自绘 SVG 路径共用 24 像素坐标、圆端点与线宽，直接渲染无需图标引擎插件。
     static constexpr std::array paths{
@@ -58,9 +58,15 @@ QIcon chromeIcon(Glyph glyph)
         "M5 3H16L20 7V21H5ZM15 3V8H20M8 12H16M8 15H16M8 18H13",               // Draft
         "M3 3H17V16H3ZM7 20H21V7M7 9H13M10 6V12",                             // Sheet
         "M4 6H20V18H4ZM8 12H16",                                              // Fold
+        "M3 10L12 3L21 10V21H15V14H9V21H3Z",
+        "M3 11A9 9 0 1 1 5 18M3 5V11H9M12 7V12L16 14",
+        "M7 19A5 5 0 0 1 6 9A7 7 0 0 1 19 10A4.5 4.5 0 0 1 18 19Z",
+        "M3 7H7M12 7H21M3 17H13M18 17H21M7 7A2.5 2.5 0 1 0 12 7A2.5 2.5 0 1 0 7 7M13 17A2.5 2.5 0 "
+        "1 0 18 17A2.5 2.5 0 1 0 13 17",
     };
     static QHash<int, QIcon> cache;
-    const int key = static_cast<int>(glyph);
+    const int index = static_cast<int>(glyph);
+    const int key = index * 2 + int(onDarkSurface);
     if (cache.contains(key))
         return cache.value(key);
     QIcon icon;
@@ -69,9 +75,10 @@ QIcon chromeIcon(Glyph glyph)
         const QByteArray svg =
             QByteArray("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path "
                        "fill='none' stroke='") +
-            (disabled ? "#92A39B" : "#398A70") +
+            (onDarkSurface ? (disabled ? "#77968A" : "#C9F4E3")
+                           : (disabled ? "#92A39B" : "#398A70")) +
             "' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round' d='" +
-            paths.at(glyph == Glyph::Redo ? static_cast<int>(Glyph::Undo) : key) + "'/></svg>";
+            paths.at(glyph == Glyph::Redo ? static_cast<int>(Glyph::Undo) : index) + "'/></svg>";
         QSvgRenderer renderer(svg);
         for (int ratio : {1, 2, 3})
         {

@@ -602,6 +602,11 @@ void AiPanel::clearProposal()
     m_hasDraft = false;
     m_proposalRequestId.clear();
     m_applyButton->setEnabled(false);
+    // 新提案失效时，预览和分段编辑器不能继续显示上次结果。
+    m_editingSection = -1;
+    m_draftSections->clear();
+    m_mapTree->clear();
+    m_preview->clear();
     m_draftEditor->hide();
     m_mapTree->hide();
 }

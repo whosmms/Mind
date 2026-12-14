@@ -281,6 +281,7 @@ void MainWindow::showAiWorkspace()
     auto *notice = new QLabel(QStringLiteral("先预览再采用。生成与连接测试会发送所选材料并使用已配"
                                              "置的API；关闭窗口会取消在途请求。"),
                               &dialog);
+    notice->setProperty("pageNotice", true);
     notice->setWordWrap(true);
     column->addWidget(notice);
     auto *options = new QHBoxLayout;

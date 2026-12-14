@@ -14,6 +14,7 @@ class TstCommands : public QObject {
 private slots:
     void renameThroughService();
     void undoRestoresBefore();
+    void savedStateFollowsHistory();
     void redoReapplies();
     void invalidEditLeavesProjectUnchanged();
     void historyLimitedTo50();
@@ -66,6 +67,32 @@ void TstCommands::undoRestoresBefore() {
     QVERIFY(std::holds_alternative<bool>(renameRoot(service, doc, QStringLiteral("改后"))));
     service.undo();
     QCOMPARE(rootTitle(doc), QStringLiteral("中心主题"));   // undo恢复before内容（规范§5.1）
+}
+
+void TstCommands::savedStateFollowsHistory()
+{
+    ProjectDocument doc;
+    const auto original = ProjectFactory::createMindmap(QStringLiteral("保存点"));
+    doc.replaceProject(original);
+    CommandService service(&doc);
+    doc.setClean();
+    QVERIFY(std::holds_alternative<bool>(renameRoot(service, doc, QStringLiteral("方案"))));
+    const auto revision = doc.sessionRevision();
+    service.undo();
+    QVERIFY(!doc.isModified());
+    QVERIFY(doc.sessionRevision() > revision);
+    service.redo();
+    QVERIFY(doc.isModified());
+    doc.setClean();
+    service.undo();
+    QVERIFY(doc.isModified());
+    service.redo();
+    QVERIFY(!doc.isModified());
+    service.clearHistory();
+    doc.replaceProject(original);
+    QVERIFY(std::holds_alternative<bool>(renameRoot(service, doc, QStringLiteral("方案"))));
+    service.undo();
+    QVERIFY(doc.isModified());
 }
 
 void TstCommands::redoReapplies() {
