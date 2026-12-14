@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <QTimeZone>
 
 #include <algorithm>
 
@@ -949,7 +950,7 @@ void TstNodeCommands::updateMetaNoteRejectsOverlong() {
     const TreeSheet& tree = treeOf(doc.project());
 
     NodeMetaUpdate update;
-    update.note = QString(Limits::kNoteMaxChars + 1, QLatin1Char('备'));
+    update.note = QString(Limits::kNoteMaxChars + 1, QChar(u'备'));
     const auto result = nodes.updateNodeMeta(tree.id, tree.rootId, update);
     QVERIFY(std::holds_alternative<AppError>(result));
     QCOMPARE(std::get<AppError>(result).code, QStringLiteral("LIMIT_EXCEEDED"));
@@ -1026,7 +1027,7 @@ void TstNodeCommands::updateMetaTagsReplaceTrimAndLimits() {
     QCOMPARE(std::get<AppError>(rejected).code, QStringLiteral("LIMIT_EXCEEDED"));
 
     NodeMetaUpdate tooLong;
-    tooLong.tags = QStringList{QString(Limits::kTagMaxChars + 1, QLatin1Char('标'))};
+    tooLong.tags = QStringList{QString(Limits::kTagMaxChars + 1, QChar(u'标'))};
     QVERIFY(std::holds_alternative<AppError>(nodes.updateNodeMeta(tree.id, tree.rootId, tooLong)));
 
     NodeMetaUpdate blank;
@@ -2069,7 +2070,7 @@ void TstNodeCommands::moveSubtreeToSheetKeepsIdsAndSyncsTaskAndCard() {
     untouchedTask.source = TaskSource{fixture.sheetId, QStringLiteral("b")};
     fixture.project.tasks.append(untouchedTask);
 
-    const QDateTime reviewed(QDate(2026, 10, 30), QTime(9, 30), Qt::UTC);
+    const QDateTime reviewed(QDate(2026, 10, 30), QTime(9, 30), QTimeZone::UTC);
     ReviewCard card;
     card.id = QStringLiteral("card-a1");
     card.sheetId = fixture.sheetId;
