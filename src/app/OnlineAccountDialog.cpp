@@ -20,8 +20,8 @@ namespace
 QFormLayout *accountForm(QWidget *page)
 {
     auto *form = new QFormLayout(page);
-    form->setContentsMargins(16, 14, 16, 14);
-    form->setVerticalSpacing(9);
+    form->setContentsMargins(16, 12, 16, 12);
+    form->setVerticalSpacing(7);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     form->setRowWrapPolicy(QFormLayout::WrapLongRows);
     return form;
@@ -52,8 +52,8 @@ OnlineAccountDialog::OnlineAccountDialog(OnlineAuthService *service, QWidget *pa
     const bool settings = entry == Entry::ServiceSettings;
     setWindowTitle(settings ? QStringLiteral("账号服务设置") : QStringLiteral("灵芽思维账号"));
     auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(22, 20, 22, 16);
-    layout->setSpacing(10);
+    layout->setContentsMargins(22, 14, 22, 12);
+    layout->setSpacing(8);
     auto *title = new QLabel(settings              ? QStringLiteral("账号服务设置")
                              : service->loggedIn() ? QStringLiteral("我的账号")
                                                    : QStringLiteral("登录灵芽思维"),

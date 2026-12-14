@@ -51,7 +51,7 @@ QToolButton:disabled { color: #A4B1A9; }
 QToolButton:focus { border-color: #247A62; }
 QToolButton#accountCornerButton { background: #EDF6F0; border-color: #DDE6DF; border-radius: 8px; color: #247A62; font-weight: 600; padding: 4px 10px; }
 QToolButton#accountCornerButton:hover, QToolButton#accountCornerButton:focus { background: #DDF2E7; border-color: #247A62; }
-QLabel#onlineAuthTitle { background: qlineargradient(x1:0,y1:0,x2:1,y2:0.3,stop:0 #153F36,stop:1 #216A56); color: #F7FFFA; font-size: 23px; font-weight: 600; border-radius: 12px; padding: 12px 16px; }
+QLabel#onlineAuthTitle { background: qlineargradient(x1:0,y1:0,x2:1,y2:0.3,stop:0 #153F36,stop:1 #216A56); color: #F7FFFA; font-size: 23px; font-weight: 600; border-radius: 10px; padding: 7px 14px; }
 QLabel#onlineAuthIntro { color: #63766E; font-size: 13px; }
 QTabWidget#onlineAuthTabs::pane { background: #FFFFFF; border: 1px solid #DDE6DF; border-radius: 12px; }
 QTabWidget#onlineAuthTabs QTabBar::tab { margin: 0 6px 8px 0; padding: 7px 16px; border: none; border-radius: 7px; }
