@@ -564,9 +564,6 @@ void MainWindow::buildMenus() {
         ->setObjectName("versionHistory");
     fileMenu->addAction(QStringLiteral("重试云端上传"), this, &MainWindow::enableCloudSync)
         ->setObjectName("enableCloudSync");
-    auto *cloud = new QAction(QStringLiteral("云端工程"), this);
-    cloud->setObjectName("showCloudProjects");
-    connect(cloud, &QAction::triggered, this, &MainWindow::showCloudProjects);
     fileMenu->addAction(QStringLiteral("云同步服务设置"), this, &MainWindow::configureCloudSync)
         ->setObjectName("configureCloudSync");
     m_onlineAccountAction =

@@ -1,5 +1,7 @@
 # 灵芽思维（LingyaMind）
 
+**H072 云端工程开发候选**　登录后新建工程自动保存到云端。Ctrl+O 打开云端工程，Ctrl+S 立即保存，Ctrl+Shift+S 自选位置导出本地副本。原有本地工程需要主动保存才上传。断网时保留待传任务，状态栏显示「已保存到云端」后可换设备打开。详见[使用说明](docs/用户使用说明.md)和[同步说明](cloud_sync/README.md)。
+
 课程项目：C++17 + Qt 6 Widgets + Graphics View + CMake 的 Windows 桌面思维导图软件。
 **新成员与AI协助从这里开始：先读 [AGENTS.md](AGENTS.md)，再读
 [docs/三人协作开发统一规范.md](docs/三人协作开发统一规范.md)。**

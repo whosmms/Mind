@@ -2802,6 +2802,21 @@ void TstUi::cloudWorkspaceSavesAndExports()
     QVERIFY(inspected);
     window.findChild<QAction *>("saveCloudCopy")->trigger();
     QCOMPARE(sync->pendingCloudKeys().size(), 2);
+    auto *home = window.findChild<HomePage *>();
+    QVERIFY(home);
+    for (const auto *kind : {"fishbone", "flowchart", "gantt", "mindmap"})
+    {
+        window.showHomePage();
+        const auto before = sync->pendingCloudKeys();
+        home->templateRequested(QString::fromLatin1(kind));
+        const auto after = sync->pendingCloudKeys();
+        QCOMPARE(after.size(), before.size() + 1);
+        QVERIFY(!before.contains(after.first()));
+        QCOMPARE(sync->pendingContent(after.first()), ProjectJson::toBytes(document->project()));
+        QVERIFY(!document->isModified());
+    }
+    QDirIterator templates(root.path(), {"*.lingya"}, QDir::Files, QDirIterator::Subdirectories);
+    QVERIFY(!templates.hasNext());
     const auto oldSpace = sync->cloudSpace();
     network.replies << auth_test::Reply{204, {}}
                     << auth_test::good(auth_test::session("22222222-3333-4444-5555-666666666666",
@@ -2941,7 +2956,7 @@ void TstUi::cloudRefreshKeepsExactSelection()
                            QVERIFY(!restore->isEnabled());
                            finished = true;
                        });
-    window.findChild<QAction *>("showCloudProjects")->trigger();
+    window.findChild<QAction *>("openProject")->trigger();
     QVERIFY(finished);
     QCOMPARE(cloud.sent.size(), 5);
 }

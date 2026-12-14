@@ -134,11 +134,10 @@ void MainWindow::showHomePage()
             if (name.isEmpty() || name == "showHomePage" || name == "newProject" ||
                 name == "openProject" || name == "importMindMap" || name == "saveProject" ||
                 name == "showPreferences" || name == "showCommandSearch" ||
-                name == "showCloudProjects" || name == "configureCloudSync" ||
-                name == "pendingCloudProjects" || name == "openLocalProject" ||
-                name == "exportLocalProject" || name == "enableCloudSync" ||
-                sproutActions.contains(action) || name == "onlineAccount" ||
-                name == "onlineAccountSettings")
+                name == "configureCloudSync" || name == "pendingCloudProjects" ||
+                name == "openLocalProject" || name == "exportLocalProject" ||
+                name == "enableCloudSync" || sproutActions.contains(action) ||
+                name == "onlineAccount" || name == "onlineAccountSettings")
                 continue;
             m_homeActionStates.append({QPointer<QAction>(action), action->isEnabled()});
             action->setEnabled(false);
