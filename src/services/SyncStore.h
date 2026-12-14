@@ -53,6 +53,10 @@ class SyncStore
     std::optional<Binding> binding(const QString &path, const QString &localId,
                                    const QString &scope = {});
     bool bind(const Binding &value);
+    bool queueCloud(const Binding &value, const QByteArray &bytes, bool create);
+    bool openCloud(const Binding &value);
+    QStringList pendingCloudKeys(const QString &scope);
+    QByteArray pendingContent(const QString &scope, const QString &key);
     QString prepare(const Binding &binding, const QString &targetPath, const QByteArray &content);
     QString prepareNew(const Binding &binding, const QString &targetPath,
                        const QByteArray &content);

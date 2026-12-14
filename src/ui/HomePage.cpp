@@ -299,7 +299,7 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     resume->setProperty("primary", true);
     connect(resume, &QPushButton::clicked, this, &HomePage::continueRequested);
     actions->addWidget(resume);
-    auto *open = new QPushButton(QStringLiteral("打开工程"), hero);
+    auto *open = new QPushButton(QStringLiteral("打开云端工程"), hero);
     open->setObjectName("homeOpenProject");
     connect(open, &QPushButton::clicked, this, &HomePage::openRequested);
     actions->addWidget(open);
@@ -518,9 +518,10 @@ void HomePage::filterRecents()
     m_recents->setVisible(first != nullptr);
     sizeRecentRows();
     m_recentSearch->setVisible(m_recents->count() > 0);
-    m_empty->setText(m_recents->count()
-                         ? QStringLiteral("未找到匹配的最近工程。")
-                         : QStringLiteral("还没有最近工程\n打开或保存的工程会显示在这里。"));
+    m_empty->setText(
+        m_recents->count()
+            ? QStringLiteral("未找到匹配的最近工程。")
+            : QStringLiteral("还没有最近打开的本地工程\n登录后可从「云端工程」打开已保存的作品。"));
     m_empty->setAlignment(Qt::AlignCenter);
     m_empty->setVisible(!first);
 }

@@ -40,6 +40,10 @@ class TstSync : public QObject
     Q_OBJECT
   private slots:
     void bundledLoginUsesNanjingWithoutUploading();
+    void cloudOnlyQueueSurvivesRestart();
+    void cloudOnlyRefusesStaleOrForeignWrites();
+    void cloudOnlyDownloadAndConflict();
+    void migrateOnlySettledFileBinding();
     void bundledDefaultsRespectSwitchPauseAndOverride();
     void recoveryOnlyQueuesBytesThatWereSaved();
     void previousVersionOnlyAdvancesAfterAcknowledgement();
@@ -55,6 +59,163 @@ class TstSync : public QObject
     void cloudMutationsRequireOwningQueue_data();
     void cloudMutationsRequireOwningQueue();
 };
+
+void TstSync::cloudOnlyQueueSurvivesRestart()
+{
+    QTemporaryDir directory;
+    auth_test::Network network, cloud;
+    OnlineAuthService auth(directory.path(), nullptr, &network,
+                           std::make_unique<SessionSecretStore>());
+    QVERIFY(auth.configure(kAuth, false));
+    network.replies << auth_test::good();
+    auth.login("reader@example.com", "fake-password-123", false);
+    QTRY_VERIFY(auth.loggedIn());
+    auto project = ProjectFactory::createMindmap("首次保存");
+    SyncService::CloudRef ref;
+    {
+        SyncService sync(directory.path(), &auth, nullptr, &cloud);
+        QVERIFY(sync.configure("https://example.test"));
+        QVERIFY(sync.configure(""));
+        auto result = sync.saveCloud(project, {});
+        QVERIFY(std::holds_alternative<SyncService::CloudRef>(result));
+        ref = std::get<SyncService::CloudRef>(result);
+        QVERIFY(!QFileInfo::exists(ref.key));
+        QCOMPARE(sync.pendingCloudKeys(), QStringList{ref.key});
+        QCOMPARE(sync.state(ref.key, project.id, ref.digest), SyncService::State::Paused);
+    }
+    SyncService sync(directory.path(), &auth, nullptr, &cloud);
+    QCOMPARE(sync.pendingCloudKeys(), QStringList{ref.key});
+    const auto bytes = sync.pendingContent(ref.key);
+    QCOMPARE(bytes, std::get<QByteArray>(FileService::encode(project)));
+    cloud.replies << cloudReply(201, kFirstTag, 1) << cloudReply(200, kSecondTag, 2);
+    QVERIFY(sync.configure("https://example.test"));
+    QTRY_COMPARE(sync.state(ref.key, project.id, ref.digest), SyncService::State::Synced);
+    QVERIFY(sync.pendingCloudKeys().isEmpty());
+    QVERIFY(sync.pendingContent(ref.key).isEmpty());
+    QCOMPARE(cloud.sent.first().bytes, bytes);
+    QCOMPARE(cloud.sent.first().request.rawHeader("If-None-Match"), QByteArray("*"));
+    project.title = "再次保存";
+    const auto result = sync.saveCloud(project, ref);
+    QVERIFY(std::holds_alternative<SyncService::CloudRef>(result));
+    const auto next = std::get<SyncService::CloudRef>(result);
+    QCOMPARE(next.key, ref.key);
+    QTRY_COMPARE(sync.state(next.key, project.id, next.digest), SyncService::State::Synced);
+    QCOMPARE(cloud.sent.size(), 2);
+    QCOMPARE(cloud.sent.last().request.rawHeader("If-Match"), kFirstTag);
+    QCOMPARE(cloud.sent.first().request.url(), cloud.sent.last().request.url());
+}
+
+void TstSync::cloudOnlyRefusesStaleOrForeignWrites()
+{
+    QTemporaryDir directory;
+    auth_test::Network network, cloud;
+    OnlineAuthService auth(directory.path(), nullptr, &network,
+                           std::make_unique<SessionSecretStore>());
+    QVERIFY(auth.configure(kAuth, false));
+    SyncService sync(directory.path(), &auth, nullptr, &cloud);
+    QVERIFY(sync.configure("https://example.test"));
+    auto project = ProjectFactory::createMindmap("原稿");
+    QVERIFY(std::holds_alternative<AppError>(sync.saveCloud(project, {})));
+    network.replies << auth_test::good();
+    auth.login("reader@example.com", "fake-password-123", false);
+    QTRY_VERIFY(auth.loggedIn());
+    QVERIFY(sync.configure(""));
+    const auto first = sync.saveCloud(project, {});
+    QVERIFY(std::holds_alternative<SyncService::CloudRef>(first));
+    const auto ref = std::get<SyncService::CloudRef>(first);
+    project.title = "新稿";
+    QVERIFY(std::holds_alternative<SyncService::CloudRef>(sync.saveCloud(project, ref)));
+    const auto bytes = sync.pendingContent(ref.key);
+    project.title = "过期";
+    QVERIFY(std::holds_alternative<AppError>(sync.saveCloud(project, ref)));
+    QCOMPARE(sync.pendingContent(ref.key), bytes);
+    SyncService other(directory.path(), &auth, nullptr, &cloud);
+    QVERIFY(std::holds_alternative<AppError>(other.saveCloud(project, {})));
+    network.replies << auth_test::Reply{204, {}}
+                    << auth_test::good(auth_test::session(kOwnerB, "second@example.com"));
+    auth.logout();
+    QTRY_VERIFY(!auth.busy());
+    auth.login("second@example.com", "fake-password-123", false);
+    QTRY_VERIFY(auth.loggedIn());
+    QVERIFY(sync.pendingCloudKeys().isEmpty());
+    QVERIFY(sync.pendingContent(ref.key).isEmpty());
+    QVERIFY(std::holds_alternative<AppError>(sync.saveCloud(project, ref)));
+    QCOMPARE(cloud.sent.size(), 0);
+}
+
+void TstSync::cloudOnlyDownloadAndConflict()
+{
+    QTemporaryDir directory;
+    auth_test::Network network, cloud;
+    OnlineAuthService auth(directory.path(), nullptr, &network,
+                           std::make_unique<SessionSecretStore>());
+    QVERIFY(auth.configure(kAuth, false));
+    SyncService sync(directory.path(), &auth, nullptr, &cloud);
+    QVERIFY(sync.configure("https://example.test"));
+    network.replies << auth_test::good();
+    auth.login("reader@example.com", "fake-password-123", false);
+    QTRY_VERIFY(auth.loggedIn());
+    auto project = ProjectFactory::createMindmap("云端原件");
+    SyncService::Response download;
+    download.status = 200;
+    download.content = std::get<QByteArray>(FileService::encode(project));
+    download.etag = kFirstTag;
+    download.revision = 4;
+    const auto open = [&]
+    { return sync.openCloud(*sync.session(), project.id, kOwnerB, download); };
+    QVERIFY(!open());
+    download.digest = SyncStore::digest(download.content);
+    const auto ref = open();
+    QVERIFY(ref && open());
+    download.revision = 3;
+    QVERIFY(!open());
+    download.revision = 5;
+    download.etag = kSecondTag;
+    const auto latest = open();
+    QVERIFY(latest);
+    project.title = "待传稿";
+    cloud.replies << auth_test::Reply{412, "{}"};
+    const auto result = sync.saveCloud(project, *latest);
+    QVERIFY(std::holds_alternative<SyncService::CloudRef>(result));
+    const auto updated = std::get<SyncService::CloudRef>(result);
+    QVERIFY(!open());
+    QTRY_COMPARE(sync.state(updated.key, project.id, updated.digest), SyncService::State::Conflict);
+    QCOMPARE(sync.pendingContent(updated.key), std::get<QByteArray>(FileService::encode(project)));
+    QVERIFY(!open());
+    QVERIFY(std::holds_alternative<AppError>(sync.saveCloud(project, updated)));
+}
+
+void TstSync::migrateOnlySettledFileBinding()
+{
+    QTemporaryDir root;
+    SyncStore store(root.path());
+    QVERIFY(store.open());
+    const auto path = root.filePath("legacy.lingya");
+    const auto project = ProjectFactory::createMindmap("旧工程");
+    QVERIFY(std::holds_alternative<qint64>(FileService::save(path, project)));
+    const auto bytes = std::get<QByteArray>(FileService::encode(project));
+    auto old = bindingFor(path, project.id);
+    QVERIFY(store.bind(old));
+    QVERIFY(store.finish(store.prepare(old, path, bytes), true));
+    auto next = old;
+    next.path = "cloud:example/" + old.remoteId;
+    next.revision = 1;
+    next.etag = kFirstTag;
+    next.lastDigest = SyncStore::digest(bytes);
+    QVERIFY(!store.openCloud(next));
+    const auto upload = store.claim(old.scope);
+    QVERIFY(upload);
+    QVERIFY(!store.openCloud(next));
+    QVERIFY(store.acknowledge(*upload, kFirstTag, 1));
+    QVERIFY(store.openCloud(next));
+    QVERIFY(!store.binding(path, project.id, old.scope));
+    const auto bound = store.binding(next.path, project.id, old.scope);
+    QVERIFY(bound);
+    QCOMPARE(bound->remoteId, old.remoteId);
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(file.readAll(), bytes);
+}
 
 void TstSync::bundledLoginUsesNanjingWithoutUploading()
 {

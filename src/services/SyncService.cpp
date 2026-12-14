@@ -193,6 +193,92 @@ SyncService::State SyncService::state(const QString &path, const ID &id,
     return bind->pending ? State::Pending : State::Synced;
 }
 
+QString SyncService::cloudSpace() const
+{
+    const auto access = m_auth->syncAccess();
+    if (!access || m_origin.isEmpty())
+        return {};
+    return "cloud:" + QString::fromLatin1(SyncStore::digest(scope(*access).toUtf8())) + "/";
+}
+
+std::variant<SyncService::CloudRef, AppError> SyncService::saveCloud(const Project &project,
+                                                                     const CloudRef &previous)
+{
+    const auto access = m_auth->syncAccess();
+    const auto space = cloudSpace();
+    const bool create = previous.key.isEmpty();
+    if (!access || space.isEmpty() || (!create && !previous.key.startsWith(space)))
+        return AppError{"INVALID_ARGUMENT", QStringLiteral("请使用此工程原来的账号和云服务保存。")};
+    const auto encoded = FileService::encode(project);
+    if (const auto *error = std::get_if<AppError>(&encoded))
+        return *error;
+    if (!openStore())
+        return AppError{"FILE_WRITE_FAILED",
+                        QStringLiteral("同步队列不可用，请检查其他窗口或导出副本。")};
+    const auto &bytes = std::get<QByteArray>(encoded);
+    const auto hash = SyncStore::digest(bytes);
+    SyncStore::Binding target;
+    if (create)
+    {
+        target.scope = scope(*access);
+        target.localId = project.id;
+        target.remoteId = uuid();
+        target.path = space + target.remoteId;
+    }
+    else
+    {
+        const auto bound = m_store.binding(previous.key, project.id, scope(*access));
+        if (!bound || bound->conflict || bound->lastDigest != previous.digest)
+            return AppError{"EXTERNAL_MODIFICATION",
+                            QStringLiteral("云端版本已变化，请保留当前内容并另存为云端副本。")};
+        if (bound->lastDigest == hash)
+            return previous;
+        target = *bound;
+    }
+    if (!m_store.queueCloud(target, bytes, create))
+        return AppError{"FILE_WRITE_FAILED", QStringLiteral("登记云端保存失败，当前修改仍保留。")};
+    scheduleWork();
+    return CloudRef{target.path, hash};
+}
+
+std::optional<SyncService::CloudRef> SyncService::openCloud(quint64 sessionId, const ID &localId,
+                                                            const QString &remoteId,
+                                                            const Response &response)
+{
+    const auto access = m_auth->syncAccess();
+    const QUuid id(remoteId);
+    if (!access || access->session != sessionId || m_origin.isEmpty() || id.isNull() ||
+        !response.ok() || !strongEtag(response.etag) || response.revision < 1 ||
+        response.digest != SyncStore::digest(response.content) || !openStore())
+        return {};
+    SyncStore::Binding value;
+    value.scope = scope(*access);
+    value.remoteId = id.toString(QUuid::WithoutBraces);
+    value.path = cloudSpace() + value.remoteId;
+    value.localId = localId;
+    value.etag = response.etag;
+    value.revision = response.revision;
+    value.lastDigest = response.digest;
+    if (!m_store.openCloud(value))
+        return {};
+    return CloudRef{value.path, value.lastDigest};
+}
+
+QStringList SyncService::pendingCloudKeys()
+{
+    const auto access = m_auth->syncAccess();
+    return access && !m_origin.isEmpty() && openStore() ? m_store.pendingCloudKeys(scope(*access))
+                                                        : QStringList{};
+}
+
+QByteArray SyncService::pendingContent(const QString &key)
+{
+    const auto access = m_auth->syncAccess();
+    return access && !m_origin.isEmpty() && key.startsWith(cloudSpace()) && openStore()
+               ? m_store.pendingContent(scope(*access), key)
+               : QByteArray();
+}
+
 SyncService::Save SyncService::prepareSave(const QString &path, const QString &previousPath,
                                            const ID &localId, const QByteArray &bytes)
 {

@@ -117,6 +117,8 @@ bool SyncStore::openDatabase()
 
 QString SyncStore::pathKey(const QString &path)
 {
+    if (path.startsWith("cloud:"))
+        return path;
     if (path.isEmpty())
         return {};
     const QFileInfo file(path);
@@ -175,6 +177,84 @@ bool SyncStore::bind(const Binding &value)
                      " VALUES(?,?,?,?,?,?,?)",
                      {value.scope, pathKey(value.path), value.localId, value.remoteId,
                       sqlBytes(value.etag), value.revision, sqlBytes(value.lastDigest)});
+}
+
+bool SyncStore::queueCloud(const Binding &value, const QByteArray &bytes, bool create)
+{
+    if (!m_ready || !value.path.startsWith("cloud:") || bytes.isEmpty() ||
+        bytes.size() > Limits::kMaxFileBytes || !m_db.transaction())
+        return false;
+    // 纯云端工程没有磁盘写入阶段。绑定、基线比较和入队必须一同提交或回滚。
+    QSqlQuery q(m_db);
+    const auto hash = digest(bytes);
+    const bool ok = (!create || bind(value)) &&
+                    statement(q,
+                              "UPDATE bindings SET last_digest=? WHERE scope=? AND path=?"
+                              " AND local_id=? AND remote_id=? AND last_digest=? AND conflict=0",
+                              {hash, value.scope, value.path, value.localId, value.remoteId,
+                               sqlBytes(value.lastDigest)}) &&
+                    q.numRowsAffected() == 1 &&
+                    statement(q,
+                              "INSERT INTO uploads(scope,path,operation,target_path,content,"
+                              "digest,base,state) VALUES(?,?,?,?,?,?,?,'queued')",
+                              {value.scope, value.path, uuid(), QStringLiteral(""), bytes, hash,
+                               sqlBytes(value.etag)});
+    if (ok && m_db.commit())
+        return true;
+    m_db.rollback();
+    return false;
+}
+
+bool SyncStore::openCloud(const Binding &value)
+{
+    if (!m_ready || !value.path.startsWith("cloud:") || value.revision < 1)
+        return false;
+    // 用户从云端重新打开时，已结清的旧绑定转为云标识，旧文件保持原样。
+    // 旧绑定有待传任务或冲突时不切换，避免孤立本机待传内容。
+    QSqlQuery q(m_db);
+    return statement(
+               q,
+               "INSERT INTO bindings(scope,path,local_id,remote_id,etag,revision,last_digest)"
+               " VALUES(?,?,?,?,?,?,?) ON CONFLICT(scope,remote_id) DO UPDATE SET"
+               " path=excluded.path,etag=excluded.etag,revision=excluded.revision,"
+               " last_digest=excluded.last_digest,conflict=0,blocked=0,remote_state=0"
+               " WHERE (bindings.path=excluded.path OR (bindings.path NOT LIKE 'cloud:%'"
+               " AND bindings.conflict=0 AND bindings.blocked=0))"
+               " AND bindings.local_id=excluded.local_id AND (bindings.revision<excluded.revision"
+               " OR (bindings.revision=excluded.revision AND bindings.etag=excluded.etag"
+               " AND bindings.last_digest=excluded.last_digest AND bindings.remote_state=0))"
+               " AND NOT EXISTS(SELECT 1 FROM uploads WHERE scope=excluded.scope"
+               " AND path=bindings.path)",
+               {value.scope, value.path, value.localId, value.remoteId, value.etag, value.revision,
+                value.lastDigest}) &&
+           q.numRowsAffected() == 1;
+}
+
+QStringList SyncStore::pendingCloudKeys(const QString &scope)
+{
+    QStringList keys;
+    QSqlQuery q(m_db);
+    if (m_ready && statement(q,
+                             "SELECT path FROM uploads WHERE scope=? AND path LIKE 'cloud:%'"
+                             " GROUP BY path ORDER BY MAX(seq) DESC",
+                             {scope}))
+        while (q.next())
+            keys.append(q.value(0).toString());
+    return keys;
+}
+
+QByteArray SyncStore::pendingContent(const QString &scope, const QString &key)
+{
+    QSqlQuery q(m_db);
+    if (!m_ready || !key.startsWith("cloud:") ||
+        !statement(q,
+                   "SELECT content,digest FROM uploads WHERE scope=? AND path=?"
+                   " ORDER BY seq DESC LIMIT 1",
+                   {scope, key}) ||
+        !q.next())
+        return {};
+    const auto bytes = q.value(0).toByteArray();
+    return digest(bytes) == q.value(1).toByteArray() ? bytes : QByteArray();
 }
 
 QString SyncStore::prepare(const Binding &binding, const QString &targetPath,

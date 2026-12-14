@@ -68,6 +68,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileDialog>
+#include <QDirIterator>
 #include <QFontDatabase>
 #include <QFontMetricsF>
 #include <QGraphicsPathItem>
@@ -223,6 +224,8 @@ private slots:
     void topRightAccountShowsPreview();
     void onlineIdentityKeepsLocalDocumentAndHistory();
     void cloudRefreshKeepsExactSelection();
+    void cloudWorkspaceSavesAndExports();
+    void cloudDownloadOpensWithoutLocalFile();
     void inlineStyleKeepsUneditedValues_data();
     void inlineStyleKeepsUneditedValues();
     void inlineMetadataAndDraftIsolation();
@@ -942,10 +945,7 @@ void TstUi::saveAsDialogRoundTripAndCancel()
     QVERIFY(QTest::qWaitForWindowActive(&window));
     auto *document = window.findChild<ProjectDocument *>();
     QVERIFY(document);
-    QAction *saveAs = nullptr;
-    for (QAction *action : window.findChildren<QAction *>())
-        if (action->text().startsWith(QStringLiteral("另存为")))
-            saveAs = action;
+    auto *saveAs = window.findChild<QAction *>("exportLocalProject");
     QVERIFY(saveAs);
     QVERIFY(window.renameRootTo(QStringLiteral("首次保存内容")));
     int answered = 0;
@@ -1005,7 +1005,29 @@ void TstUi::saveAsDialogRoundTripAndCancel()
     QVERIFY(window.renameRootTo(QStringLiteral("继续保存只更新新文件")));
     window.activateWindow();
     QVERIFY(QTest::qWaitForWindowActive(&window));
+    // 上一次导出不授权再次写盘。未登录按保存先进入登录，取消后原文件不变。
+    bool loginOpened = false;
+    QTimer loginResponder;
+    connect(&loginResponder, &QTimer::timeout, &window,
+            [&]
+            {
+                if (auto *dialog = window.findChild<QDialog *>("onlineAccountDialog"))
+                {
+                    loginResponder.stop();
+                    loginOpened = true;
+                    dialog->reject();
+                }
+            });
+    loginResponder.start(5);
     QTest::keyClick(window.windowHandle(), Qt::Key_S, Qt::ControlModifier);
+    QVERIFY(loginOpened);
+    QVERIFY(document->isModified());
+    const auto afterCancel = FileService::load(secondPath);
+    QVERIFY(std::holds_alternative<Project>(afterCancel));
+    QCOMPARE(std::get<Project>(afterCancel).id, document->project().id);
+    QVERIFY(ProjectJson::toJson(std::get<Project>(afterCancel)) !=
+            ProjectJson::toJson(document->project()));
+    QVERIFY(window.exportProjectTo(secondPath));
     QCOMPARE(answered, 3);
     QVERIFY(!document->isModified());
     const auto firstAfter = FileService::load(firstPath);
@@ -2693,6 +2715,169 @@ void TstUi::topRightAccountShowsPreview()
     QCOMPARE(window.currentRootTitle(), QStringLiteral("编辑内容保留在本机"));
 }
 
+void TstUi::cloudWorkspaceSavesAndExports()
+{
+    QTemporaryDir root, target;
+    QVERIFY(root.isValid() && target.isValid());
+    auto owner = std::make_unique<SyncStore>(root.filePath("sync"));
+    QVERIFY(owner->open());
+    MainWindow::setSessionRootForTest(root.path());
+    const auto restoreRoot =
+        qScopeGuard([this] { MainWindow::setSessionRootForTest(m_sessionDir.path()); });
+    auth_test::Network network, cloud;
+    auto *auth = new OnlineAuthService(root.path(), nullptr, &network,
+                                       std::make_unique<SessionSecretStore>());
+    QVERIFY(auth->configure(
+        {"https://abcdefghijklmnopqrst.supabase.co", "sb_publishable_offline_test_only_123456"},
+        false));
+    MainWindow window(nullptr, auth, &cloud);
+    auto *sync = window.findChild<SyncService *>();
+    auto *document = window.findChild<ProjectDocument *>();
+    auto *timer = window.findChild<QTimer *>("cloudAutoSave");
+    QVERIFY(document && timer && sync && sync->configure("https://example.test"));
+    QVERIFY(sync->configure(""));
+    QCoreApplication::processEvents();
+    network.replies << auth_test::good();
+    auth->login("reader@example.com", "fake-password-123", false);
+    QTRY_VERIFY(sync->session());
+    window.findChild<QAction *>("newProject")->trigger();
+    QVERIFY(document->isModified());
+    owner.reset();
+    window.findChild<QAction *>("saveProject")->trigger();
+    QCOMPARE(sync->pendingCloudKeys().size(), 1);
+    const auto key = sync->pendingCloudKeys().first();
+    const auto first = sync->pendingContent(key);
+    QVERIFY(!first.isEmpty());
+    QVERIFY(!document->isModified());
+    timer->setInterval(20);
+    QVERIFY(window.renameRootTo(QStringLiteral("自动上传")));
+    QTRY_VERIFY(!document->isModified());
+    QVERIFY(sync->pendingContent(key) != first);
+    QCOMPARE(sync->pendingContent(key), ProjectJson::toBytes(document->project()));
+    QVERIFY(!window.statusBar()->currentMessage().contains(QStringLiteral("已保存到云端")));
+    const auto exported = target.filePath("copy.lingya");
+    QVERIFY(window.exportProjectTo(exported));
+    const auto saved = FileService::load(exported);
+    QVERIFY(std::holds_alternative<Project>(saved));
+    QVERIFY(!sync->binding(exported, {}));
+    QVERIFY(window.renameRootTo(QStringLiteral("只更新云端")));
+    window.findChild<QAction *>("saveProject")->trigger();
+    QCOMPARE(sync->pendingCloudKeys(), QStringList{key});
+    QCOMPARE(sync->pendingContent(key), ProjectJson::toBytes(document->project()));
+    QCOMPARE(ProjectJson::toBytes(std::get<Project>(FileService::load(exported))),
+             ProjectJson::toBytes(std::get<Project>(saved)));
+    QDirIterator files(root.path(), {"*.lingya"}, QDir::Files, QDirIterator::Subdirectories);
+    QVERIFY(!files.hasNext());
+    const auto pending = ProjectJson::toBytes(document->project());
+    QTimer::singleShot(0, &window,
+                       [&]
+                       {
+                           auto *dialog = window.findChild<QInputDialog *>();
+                           QVERIFY(dialog);
+                           dialog->accept();
+                       });
+    window.findChild<QAction *>("pendingCloudProjects")->trigger();
+    QCOMPARE(ProjectJson::toBytes(document->project()), pending);
+    QCOMPARE(sync->pendingCloudKeys().size(), 1);
+    bool inspected = false;
+    QTimer::singleShot(0, &window,
+                       [&]
+                       {
+                           auto *dialog = window.findChild<QDialog *>("onlineAccountDialog");
+                           QVERIFY(dialog);
+                           const auto close = qScopeGuard([dialog] { dialog->reject(); });
+                           QVERIFY(dialog->findChild<QLabel *>("onlineAccountEmail"));
+                           for (auto *label : dialog->findChildren<QLabel *>())
+                           {
+                               QVERIFY(!label->text().contains(auth->localUserId()));
+                               QVERIFY(!label->text().contains(QStringLiteral("本机文件区")));
+                               QVERIFY(!label->text().contains(root.path()));
+                           }
+                           const auto dir = qEnvironmentVariable("LINGYA_CLOUD_CAPTURE_DIR");
+                           if (!dir.isEmpty())
+                               QVERIFY(dialog->grab().save(dir + "/账号概览.png"));
+                           inspected = true;
+                       });
+    window.findChild<QAction *>("onlineAccount")->trigger();
+    QVERIFY(inspected);
+    window.findChild<QAction *>("saveCloudCopy")->trigger();
+    QCOMPARE(sync->pendingCloudKeys().size(), 2);
+    const auto oldSpace = sync->cloudSpace();
+    network.replies << auth_test::Reply{204, {}}
+                    << auth_test::good(auth_test::session("22222222-3333-4444-5555-666666666666",
+                                                          "next@example.com"));
+    window.logoutSession();
+    QTRY_VERIFY(!auth->busy());
+    auth->login("next@example.com", "fake-password-123", false);
+    QTRY_VERIFY(sync->session());
+    QVERIFY(sync->cloudSpace() != oldSpace);
+    QVERIFY(window.renameRootTo(QStringLiteral("不能跨账号上传")));
+    window.findChild<QAction *>("saveProject")->trigger();
+    QVERIFY(document->isModified());
+    QVERIFY(sync->pendingCloudKeys().isEmpty());
+    QCOMPARE(cloud.sent.size(), 0);
+}
+
+void TstUi::cloudDownloadOpensWithoutLocalFile()
+{
+    QTemporaryDir root;
+    MainWindow::setSessionRootForTest(root.path());
+    const auto restoreRoot =
+        qScopeGuard([this] { MainWindow::setSessionRootForTest(m_sessionDir.path()); });
+    auth_test::Network network, cloud;
+    auto *auth = new OnlineAuthService(root.path(), nullptr, &network,
+                                       std::make_unique<SessionSecretStore>());
+    QVERIFY(auth->configure(
+        {"https://abcdefghijklmnopqrst.supabase.co", "sb_publishable_offline_test_only_123456"},
+        false));
+    MainWindow window(nullptr, auth, &cloud);
+    auto *sync = window.findChild<SyncService *>();
+    QVERIFY(sync && sync->configure("https://example.test"));
+    QCoreApplication::processEvents();
+    network.replies << auth_test::good();
+    auth->login("reader@example.com", "fake-password-123", false);
+    QTRY_VERIFY(sync->session());
+    const auto project = ProjectFactory::createMindmap(QStringLiteral("云端课程计划"));
+    const auto id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const QByteArray tag = "\"12345678-1234-1234-1234-123456789123\"";
+    const auto bytes = ProjectJson::toBytes(project);
+    QJsonObject item{{"id", id}, {"head_revision", 2}, {"title", project.title}};
+    auth_test::Reply download{200, bytes};
+    download.headers = {
+        {"X-Content-SHA256", SyncStore::digest(bytes)}, {"ETag", tag}, {"X-Lingya-Revision", "2"}};
+    cloud.replies
+        << auth_test::Reply{200, QJsonDocument(QJsonObject{{"items", QJsonArray{item}}}).toJson()}
+        << download;
+    QTimer::singleShot(0, &window,
+                       [&]
+                       {
+                           auto *dialog = window.findChild<QDialog *>("cloudProjects");
+                           QVERIFY(dialog);
+                           QTimer::singleShot(8000, dialog, &QDialog::reject);
+                           auto *open = dialog->findChild<QPushButton *>("cloudOpen");
+                           QTRY_VERIFY(open && open->isEnabled());
+                           const auto dir = qEnvironmentVariable("LINGYA_CLOUD_CAPTURE_DIR");
+                           if (!dir.isEmpty())
+                               QVERIFY(dialog->grab().save(dir + "/云端工程.png"));
+                           open->click();
+                       });
+    window.findChild<QAction *>("openProject")->trigger();
+    QCOMPARE(window.currentProjectId(), project.id);
+    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("已保存到云端")));
+    QVERIFY(window.renameRootTo(QStringLiteral("续写同一个云端工程")));
+    auth_test::Reply uploaded{200, "{}"};
+    uploaded.headers = {{"ETag", "\"23456789-2345-2345-2345-234567891234\""},
+                        {"X-Lingya-Revision", "3"}};
+    cloud.replies << uploaded;
+    window.findChild<QAction *>("saveProject")->trigger();
+    QTRY_COMPARE(cloud.sent.size(), 3);
+    QCOMPARE(cloud.sent.last().request.rawHeader("If-Match"), tag);
+    QVERIFY(cloud.sent.last().request.url().path().endsWith(id));
+    QTRY_VERIFY(sync->pendingCloudKeys().isEmpty());
+    QDirIterator files(root.path(), {"*.lingya"}, QDir::Files, QDirIterator::Subdirectories);
+    QVERIFY(!files.hasNext());
+}
+
 void TstUi::cloudRefreshKeepsExactSelection()
 {
     QTemporaryDir root;
@@ -2795,9 +2980,9 @@ void TstUi::onlineIdentityKeepsLocalDocumentAndHistory()
     QCOMPARE(window.currentProjectId(), projectId);
     QVERIFY(document->isModified());
     QVERIFY(undo->isEnabled());
-    QVERIFY(window.saveProjectToOwned(QStringLiteral("联网账号的本地作品")));
-    const auto saved = UserFileService::userDir(auth->localFilesRoot(), auth->localUserId()) +
-                       QStringLiteral("/联网账号的本地作品.lingya");
+    QVERIFY(!window.saveProjectToOwned(QStringLiteral("联网账号的本地作品")));
+    const auto saved = root.filePath(QStringLiteral("主动导出.lingya"));
+    QVERIFY(window.exportProjectTo(saved));
     QVERIFY(QFile::exists(saved));
     QVERIFY(!QFile::exists(root.filePath("accounts.json")));
     network.replies << auth_test::Reply{204, {}};
@@ -3159,9 +3344,9 @@ void TstUi::ownedListPreservesRepeatedExtension()
     QVERIFY(window.renameRootTo(QStringLiteral("正确原位保存")));
     window.show();
     QVERIFY(QTest::qWaitForWindowActive(&window));
-    QTest::keyClick(window.windowHandle(), Qt::Key_S, Qt::ControlModifier);
-    // Ctrl+S 后必须回到未修改态（保存成功与否的判据）。这里用 QTRY 而不是立即断言：
-    // 键事件到落盘之间没有同步点，Linux 沙箱上曾偶发抢跑。
+    // 兼容旧文件名，只有明确选择该文件导出时才替换它。
+    QVERIFY(window.exportProjectTo(
+        QDir(UserFileService::userDir(root.path(), user)).filePath(dialog.selectedFileName())));
     QTRY_VERIFY_WITH_TIMEOUT(!window.findChild<ProjectDocument *>()->isModified(), 2000);
     const auto original =
         UserFileService::openOwned(root.path(), user, QStringLiteral("复验.lingya"));

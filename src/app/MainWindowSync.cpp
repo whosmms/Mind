@@ -1,7 +1,10 @@
 #include "app/MainWindow.h"
+#include "commands/CommandService.h"
 
 #include "document/ProjectDocument.h"
 #include "services/FileService.h"
+#include "services/SettingsService.h"
+#include "services/RecoveryService.h"
 #include "services/SyncService.h"
 #include "services/UserFileService.h"
 
@@ -21,7 +24,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QStatusBar>
-#include <QTemporaryFile>
+#include <QTimer>
 #include <QUuid>
 #include <QVBoxLayout>
 #include <utility>
@@ -72,7 +75,8 @@ class CloudBrowser : public QDialog
         m_refresh->setObjectName("cloudRefresh");
         column->addLayout(pages);
         auto *actions = new QHBoxLayout;
-        m_open = button(actions, QStringLiteral("下载并打开"), [this] { downloadCurrent(); });
+        m_open = button(actions, QStringLiteral("打开工程"), [this] { downloadCurrent(); });
+        m_open->setObjectName("cloudOpen");
         m_history = button(actions, QStringLiteral("云端历史"), [this] { history(); });
         m_history->setObjectName("cloudHistory");
         m_restore =
@@ -129,7 +133,7 @@ class CloudBrowser : public QDialog
         const bool deleted = selected.value("deleted_at").isString();
         const bool purged = selected.value("purged_at").isString();
         const bool live = available && !deleted;
-        m_open->setText(versions ? QStringLiteral("下载历史副本") : QStringLiteral("下载并打开"));
+        m_open->setText(versions ? QStringLiteral("打开历史副本") : QStringLiteral("打开工程"));
         m_open->setEnabled(available && (versions || live));
         m_back->setVisible(versions);
         m_back->setEnabled(active);
@@ -343,17 +347,23 @@ QString MainWindow::cloudStatus()
         return QStringLiteral("需要补同步（%1）").arg(m_syncSaveError);
     if (!m_sync)
         return {};
-    switch (m_sync->state(m_filePath, m_doc->project().id,
-                          m_fileStamp ? m_fileStamp->sha256 : QByteArray()))
+    if (!m_cloudOwner.isEmpty() && m_cloudOwner != m_sync->cloudSpace())
+        return QStringLiteral("请登录工程所属账号");
+    const auto state = m_cloudRef.key.isEmpty()
+                           ? m_sync->state(m_filePath, m_doc->project().id,
+                                           m_fileStamp ? m_fileStamp->sha256 : QByteArray())
+                           : m_sync->state(m_cloudRef.key, m_doc->project().id, m_cloudRef.digest);
+    switch (state)
     {
         case SyncService::State::Local:
             return {};
         case SyncService::State::Pending:
-            return QStringLiteral("云端待同步");
+            return QStringLiteral("等待云端确认");
         case SyncService::State::Synced:
-            return QStringLiteral("云端已同步");
+            return m_doc->isModified() ? QStringLiteral("等待保存修改")
+                                       : QStringLiteral("已保存到云端");
         case SyncService::State::Conflict:
-            return QStringLiteral("云端冲突");
+            return QStringLiteral("云端冲突 · 请另存为云端副本");
         case SyncService::State::CloudChanged:
             return QStringLiteral("云端版本已变化");
         case SyncService::State::CloudDeleted:
@@ -385,63 +395,173 @@ void MainWindow::configureCloudSync()
                              QStringLiteral("请输入 HTTPS 源站地址，并检查本机配置目录是否可写。"));
 }
 
-void MainWindow::enableCloudSync()
+QVector<QString> MainWindow::visibleRecentFiles() const
 {
-    if (m_sync->origin().isEmpty())
-        configureCloudSync();
-    if (m_sync->origin().isEmpty())
+    auto files = SettingsService::recentFiles();
+    const auto online = QDir(m_sessionRoot).absoluteFilePath("online") + "/";
+    files.removeIf(
+        [&](const QString &path)
+        {
+            const auto absolute = QFileInfo(path).absoluteFilePath();
+            return absolute.startsWith(online, Qt::CaseInsensitive) ||
+                   UserFileService::classify(m_sessionRoot, {}, absolute) !=
+                       UserFileService::Access::Public;
+        });
+    return files;
+}
+
+void MainWindow::resetCloudProject()
+{
+    if (m_cloudTimer)
+        m_cloudTimer->stop();
+    m_cloudRef = {};
+    m_cloudOwner.clear();
+    m_syncSaveError.clear();
+    m_startupBlank = false;
+}
+
+void MainWindow::beginCloudProject()
+{
+    if (!m_onlineSession)
         return;
-    if (!m_sync->session())
-        showOnlineAccount();
-    if (!m_sync->session())
-        return;
-    const auto previous = m_sync->binding(m_filePath, m_doc->project().id);
-    if (previous && previous->conflict)
+    if (m_sync->cloudSpace().isEmpty())
     {
-        if (QMessageBox::question(
-                this, QStringLiteral("云端冲突"),
-                QStringLiteral("云端已更新或删除。是否将当前内容另存为新的云端工程？"
-                               "原工程和原队列会保留。")) != QMessageBox::Yes)
-            return;
-        const auto path = QFileDialog::getSaveFileName(this, QStringLiteral("另存为新云端工程"), {},
-                                                       QStringLiteral("灵芽思维工程 (*.lingya)"));
-        const auto target = path.endsWith(".lingya", Qt::CaseInsensitive) ? path : path + ".lingya";
-        if (!path.isEmpty() && (QFileInfo::exists(target) || QFileInfo(target).isSymLink()))
-            QMessageBox::warning(this, QStringLiteral("另存工程"),
-                                 QStringLiteral("请选择尚不存在的文件名。"));
-        else if (!path.isEmpty())
-            saveProjectTo(target);
+        statusBar()->showMessage(QStringLiteral("请检查云同步服务设置，当前工程尚未保存。"), 10000);
         return;
     }
-    if (!previous &&
-        QMessageBox::question(this, QStringLiteral("启用云同步"),
-                              QStringLiteral("将此工程已保存的完整内容发送到 %1 并保留云端历史？")
-                                  .arg(m_sync->origin().toDisplayString())) != QMessageBox::Yes)
-        return;
+    m_cloudOwner = m_sync->cloudSpace();
+    saveCloudProject();
+}
+
+bool MainWindow::saveCloudProject(bool copy)
+{
+    if (copy && !m_onlineSession)
+        showOnlineAccount();
+    const auto space = m_sync->cloudSpace();
+    if (!m_onlineSession || space.isEmpty() || (!m_cloudOwner.isEmpty() && space != m_cloudOwner))
+    {
+        statusBar()->showMessage(QStringLiteral("请登录原账号并检查云同步服务，或导出本地副本。"),
+                                 10000);
+        return false;
+    }
+    const auto result =
+        m_sync->saveCloud(m_doc->project(), copy ? SyncService::CloudRef{} : m_cloudRef);
+    if (const auto *error = std::get_if<AppError>(&result))
+    {
+        m_syncSaveError = error->message;
+        updateStatusLine();
+        statusBar()->showMessage(error->message, 10000);
+        return false;
+    }
+    m_cloudTimer->stop();
+    m_cloudRef = std::get<SyncService::CloudRef>(result);
+    m_cloudOwner = space;
+    m_startupBlank = false;
+    m_filePath.clear();
+    m_fileStamp.reset();
+    m_historyCopy = false;
+    m_syncSaveError.clear();
+    // 队列已持久化后再移动保存点。状态栏仍等服务器确认才显示已保存。
+    m_doc->setClean();
+    if (m_lastBackupAt)
+        RecoveryService::clear(m_recoveryRoot, m_doc->project().id);
+    m_lastBackupAt.reset();
+    setWindowTitle(m_doc->project().title + QStringLiteral(" - 灵芽思维"));
+    updateStatusLine();
+    if (m_homeVisible)
+        refreshHomePage();
+    return true;
+}
+
+void MainWindow::renameProject()
+{
     if (!finishCanvasTitle(true) || !commitAllInlineNotes())
         return;
-    if ((m_filePath.isEmpty() || m_doc->isModified()) && !saveProject(false))
+    bool ok = false;
+    const auto name =
+        QInputDialog::getText(this, QStringLiteral("重命名工程"), QStringLiteral("工程名称"),
+                              QLineEdit::Normal, m_doc->project().title, &ok)
+            .trimmed();
+    if (!ok || name.isEmpty() || name == m_doc->project().title)
         return;
-    if (!m_fileStamp || !m_sync->enable(m_filePath, m_doc->project().id, m_fileStamp->sha256))
+    const auto result = m_commands->applyEdit(QStringLiteral("重命名工程"),
+                                              [name](Project &project) { project.title = name; });
+    if (const auto *error = std::get_if<AppError>(&result))
+        statusBar()->showMessage(error->message, 8000);
+}
+
+void MainWindow::enableCloudSync()
+{
+    if (!m_onlineSession)
+        showOnlineAccount();
+    if (!m_onlineSession)
+        return;
+    if (m_sync->origin().isEmpty() || m_sync->paused())
+        configureCloudSync();
+    if (!m_sync->session() || m_sync->paused())
+        return;
+    m_sync->retry();
+    updateStatusLine();
+}
+
+void MainWindow::showPendingProjects()
+{
+    if (!m_onlineSession)
+        showOnlineAccount();
+    const auto session = m_sync->session();
+    if (!session)
+        return;
+    const auto space = m_sync->cloudSpace();
+    QStringList labels;
+    QStringList keys;
+    for (const auto &key : m_sync->pendingCloudKeys())
     {
-        QMessageBox::warning(
-            this, QStringLiteral("云同步"),
-            QStringLiteral("无法登记同步任务。请检查本机同步记录及工程文件是否在外部改动。"));
+        const auto decoded = FileService::decode(m_sync->pendingContent(key));
+        if (const auto *project = std::get_if<Project>(&decoded))
+        {
+            labels << QStringLiteral("%1. %2").arg(labels.size() + 1).arg(project->title);
+            keys << key;
+        }
+    }
+    if (keys.isEmpty())
+    {
+        statusBar()->showMessage(QStringLiteral("当前账号暂无可打开的待上传工程。"), 6000);
         return;
     }
-    m_syncSaveError.clear();
-    m_sync->retry();
+    bool accepted = false;
+    const auto label = QInputDialog::getItem(this, QStringLiteral("待上传工程"),
+                                             QStringLiteral("选择尚未收到云端确认的工程"), labels,
+                                             0, false, &accepted);
+    const int index = labels.indexOf(label);
+    if (!accepted || index < 0 || !confirmDiscard() || session != m_sync->session() ||
+        space != m_sync->cloudSpace())
+        return;
+    const auto bytes = m_sync->pendingContent(keys.at(index));
+    auto decoded = FileService::decode(bytes);
+    auto *project = std::get_if<Project>(&decoded);
+    if (!project)
+    {
+        statusBar()->showMessage(QStringLiteral("待传内容已变化，请重新打开云端工程。"), 8000);
+        return;
+    }
+    m_filePath.clear();
+    m_fileStamp.reset();
+    loadNewDocument(std::move(*project));
+    m_cloudOwner = space;
+    m_cloudRef = {keys.at(index), SyncStore::digest(bytes)};
     updateStatusLine();
 }
 
 void MainWindow::showCloudProjects()
 {
+    if (!m_onlineSession)
+        showOnlineAccount();
+    if (!m_onlineSession)
+        return;
     if (m_sync->origin().isEmpty() || m_sync->paused())
         configureCloudSync();
     if (m_sync->origin().isEmpty() || m_sync->paused())
         return;
-    if (!m_sync->session())
-        showOnlineAccount();
     const auto session = m_sync->session();
     if (!session)
         return;
@@ -454,54 +574,31 @@ void MainWindow::showCloudProjects()
             if (reply.digest != SyncStore::digest(reply.content) || reply.revision < 1 ||
                 reply.etag.isEmpty())
                 return QStringLiteral("云端文件校验失败。");
-            const auto savedName =
-                QFileDialog::getSaveFileName(this, QStringLiteral("保存云端工程副本"), {},
-                                             QStringLiteral("灵芽思维工程 (*.lingya)"));
-            if (savedName.isEmpty())
-                return QStringLiteral("已取消下载。");
-            const auto path = savedName.endsWith(".lingya", Qt::CaseInsensitive)
-                                  ? savedName
-                                  : savedName + ".lingya";
-            const QFileInfo target(path);
-            if (target.exists() || target.isSymLink() || target.isJunction())
-                return QStringLiteral("请选择尚不存在的目标，避免覆盖本地工程。");
-            if (!m_sessionUser.isEmpty() &&
-                UserFileService::classify(activeSessionRoot(), m_sessionUser, path) ==
-                    UserFileService::Access::Others)
-                return QStringLiteral("不能写入其他用户的文件区。");
-            QTemporaryFile temporary(target.dir().filePath(".lingya-cloud-XXXXXX"));
-            if (!temporary.open() || temporary.write(reply.content) != reply.content.size() ||
-                !temporary.flush())
-                return QStringLiteral("不能写入临时下载文件。");
-            temporary.close();
-            const auto checked = FileService::load(temporary.fileName());
-            const auto *project = std::get_if<Project>(&checked);
+            auto decoded = FileService::decode(reply.content);
+            auto *project = std::get_if<Project>(&decoded);
             if (!project)
-                return QStringLiteral("下载工程未通过严格文件校验。");
+                return QStringLiteral("云端工程未通过严格校验，已保留当前工程。");
             if (!confirmDiscard())
-                return QStringLiteral("当前工程保持打开，已取消切换。");
+                return QStringLiteral("已取消切换。");
             if (session != m_sync->session() || origin != m_sync->origin())
-                return QStringLiteral("账号或服务已切换，请重新下载。");
-            if (!temporary.rename(target.absoluteFilePath()))
-                return QStringLiteral("不能创建本机副本，请选择其他文件名。");
-            temporary.setAutoRemove(false);
-            const bool opened = openFile(target.absoluteFilePath());
-            if (!opened)
-                return QStringLiteral("文件已保存，请在本机手动打开。");
-            if (current &&
-                QMessageBox::question(
-                    this, QStringLiteral("继续云同步"),
-                    QStringLiteral("将这个本机文件绑定到下载的云端工程，今后正式保存时同步？")) ==
-                    QMessageBox::Yes)
+                return QStringLiteral("账号或服务已切换，请重新打开。");
+            std::optional<SyncService::CloudRef> ref;
+            if (current)
             {
-                if (origin != m_sync->origin() ||
-                    !m_sync->attachDownload(*session, target.absoluteFilePath(), project->id,
-                                            remoteId, reply))
-                    QMessageBox::information(
-                        this, QStringLiteral("云同步"),
-                        QStringLiteral("已打开独立副本。此云端工程可能已绑定到另一份本机文件。"));
-                updateStatusLine();
+                ref = m_sync->openCloud(*session, project->id, remoteId, reply);
+                if (!ref)
+                    return QStringLiteral(
+                        "无法安全打开。请先检查待上传工程、其他窗口或旧版绑定，再刷新列表。");
             }
+            m_filePath.clear();
+            m_fileStamp.reset();
+            loadNewDocument(std::move(*project), !current);
+            m_historyCopy = !current;
+            if (current)
+                m_cloudOwner = m_sync->cloudSpace();
+            if (ref)
+                m_cloudRef = *ref;
+            updateStatusLine();
             return {};
         },
         this);

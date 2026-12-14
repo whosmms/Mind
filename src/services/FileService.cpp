@@ -110,10 +110,8 @@ std::variant<bool, AppError> checkExternalModification(const QString& path,
 
 }  // namespace
 
-std::variant<qint64, AppError> save(const QString& path, const Project& project,
-                                    const BeforeSave &beforeSave) {
-    if (path.isEmpty()) return AppError{"INVALID_ARGUMENT", "保存路径为空"};
-
+std::variant<QByteArray, AppError> encode(const Project &project)
+{
     // 先校验再写出，不把非法工程写盘（规范§8）
     const QVector<AppError> problems = ProjectValidator::validate(project);
     if (!problems.isEmpty())
@@ -123,6 +121,18 @@ std::variant<qint64, AppError> save(const QString& path, const Project& project,
     const QByteArray bytes = ProjectJson::toBytes(project);
     if (bytes.size() > Limits::kMaxFileBytes)
         return AppError{"LIMIT_EXCEEDED", "工程文件超过10MiB上限，请拆分工作表后再保存"};
+    return bytes;
+}
+
+std::variant<qint64, AppError> save(const QString &path, const Project &project,
+                                    const BeforeSave &beforeSave)
+{
+    if (path.isEmpty())
+        return AppError{"INVALID_ARGUMENT", "保存路径为空"};
+    const auto encoded = encode(project);
+    if (const auto *error = std::get_if<AppError>(&encoded))
+        return *error;
+    const auto &bytes = std::get<QByteArray>(encoded);
 
     const QFileInfo info(path);
     QDir().mkpath(info.absolutePath());

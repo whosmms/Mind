@@ -60,6 +60,18 @@ class SyncService : public QObject
     State state(const QString &path, const ID &localId, const QByteArray &diskDigest);
     std::optional<SyncStore::Binding> binding(const QString &path, const ID &localId);
 
+    struct CloudRef
+    {
+        QString key;
+        QByteArray digest;
+    };
+    QString cloudSpace() const;
+    std::variant<CloudRef, AppError> saveCloud(const Project &project, const CloudRef &previous);
+    std::optional<CloudRef> openCloud(quint64 sessionId, const ID &localId, const QString &remoteId,
+                                      const Response &response);
+    QStringList pendingCloudKeys();
+    QByteArray pendingContent(const QString &key);
+
     struct Save
     {
         QString operation, error;
