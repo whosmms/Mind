@@ -1,0 +1,54 @@
+[
+  {
+    "shell": "PowerShell 7.7",
+    "sourceCommit": "8ac0f130b7a8f5116511d0ef96f8c4250a8f6804",
+    "packagingCommit": "ddee0d271de7109c6ccba0cc8d816d3725b6b42b",
+    "syntheticConfig": true,
+    "installationVerified": true,
+    "installedFiles": 192,
+    "portableFiles": 192,
+    "startupMs": 8000,
+    "protectedForeignDirectory": true,
+    "reinstallPreservedFile": true,
+    "uninstallPreservedFile": true,
+    "published": false,
+    "packages": [
+      {
+        "path": "LingyaMind-Dev-8ac0f13-Portable.zip",
+        "bytes": 18469738,
+        "sha256": "78A7C2E3DA8655047D03CAF358D203306EE08757BBB64155426E3E272E5C06BB"
+      },
+      {
+        "path": "LingyaMind-Dev-8ac0f13-Setup.exe",
+        "bytes": 14892419,
+        "sha256": "4E0B5B3C553CCA956E0C536E2CDED397479762D9D9BD3B50534944FB46057F9C"
+      }
+    ]
+  },
+  {
+    "shell": "Windows PowerShell 5.1",
+    "sourceCommit": "8ac0f130b7a8f5116511d0ef96f8c4250a8f6804",
+    "packagingCommit": "ddee0d271de7109c6ccba0cc8d816d3725b6b42b",
+    "syntheticConfig": true,
+    "installationVerified": true,
+    "installedFiles": 192,
+    "portableFiles": 192,
+    "startupMs": 8000,
+    "protectedForeignDirectory": true,
+    "reinstallPreservedFile": true,
+    "uninstallPreservedFile": true,
+    "published": false,
+    "packages": [
+      {
+        "path": "LingyaMind-Dev-8ac0f13-Portable.zip",
+        "bytes": 17970936,
+        "sha256": "AA29AE3B44B22D13A8AD2EB7BBDC0269B2FBB2EF9C845010DF525056B3249B85"
+      },
+      {
+        "path": "LingyaMind-Dev-8ac0f13-Setup.exe",
+        "bytes": 14893580,
+        "sha256": "E0C372EDC1738DDA95A29F4B86B94665DF004D00ED671EA9AE7717DFB07D6028"
+      }
+    ]
+  }
+]

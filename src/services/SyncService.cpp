@@ -62,9 +62,18 @@ SyncService::SyncService(const QString &profile, OnlineAuthService *auth, QObjec
     : QObject(parent), m_profile(profile), m_auth(auth), m_store(QDir(profile).filePath("sync")),
       m_network(transport ? transport : new QNetworkAccessManager(this))
 {
-    QSettings settings(settingsPath(m_profile), QSettings::IniFormat);
-    m_origin = normalizedOrigin(settings.value("origin").toString());
-    m_paused = settings.value("paused", false).toBool();
+    const auto readSettings = [this]
+    {
+        QSettings settings(settingsPath(m_profile), QSettings::IniFormat);
+        m_origin = normalizedOrigin(settings.value("origin").toString());
+        m_paused = settings.value("paused", false).toBool();
+        // 未指定源站时只对随包认证项目启用默认地址，不能把自建项目的令牌发往南京。
+        if (!settings.contains("origin") && settings.status() == QSettings::NoError &&
+            m_auth->usesBundledProject())
+            m_origin = suggestedOrigin();
+    };
+    readSettings();
+    connect(auth, &OnlineAuthService::configurationChanged, this, readSettings);
     m_retry.setSingleShot(true);
     m_refreshDeadline.setSingleShot(true);
     connect(&m_retry, &QTimer::timeout, this, &SyncService::dispatchUpload);
@@ -84,6 +93,11 @@ SyncService::SyncService(const QString &profile, OnlineAuthService *auth, QObjec
                 emit stateChanged();
             });
     scheduleWork();
+}
+
+QUrl SyncService::suggestedOrigin()
+{
+    return QUrl(QStringLiteral("https://175.27.233.210"));
 }
 
 QUrl SyncService::normalizedOrigin(const QString &text)
@@ -106,7 +120,9 @@ bool SyncService::configure(const QString &text)
     if (url.isEmpty() && !pause)
         return false;
     QSettings settings(settingsPath(m_profile), QSettings::IniFormat);
-    settings.setValue("origin", url.toString());
+    // 暂停不应把自动匹配的地址写成用户对所有账号项目的显式选择。
+    if (!pause)
+        settings.setValue("origin", url.toString());
     settings.setValue("paused", pause);
     settings.sync();
     if (settings.status() != QSettings::NoError)
@@ -145,12 +161,12 @@ bool SyncService::openStore()
 
 std::optional<SyncStore::Binding> SyncService::binding(const QString &path, const ID &localId)
 {
+    const auto access = m_auth->syncAccess();
     if (path.isEmpty() ||
-        (m_origin.isEmpty() && !m_store.available() &&
+        ((!access || m_origin.isEmpty()) && !m_store.available() &&
          !QFileInfo::exists(QDir(m_profile).filePath("sync/sync.sqlite3"))) ||
         !openStore())
         return {};
-    const auto access = m_auth->syncAccess();
     return m_store.binding(path, localId, access ? scope(*access) : QString());
 }
 

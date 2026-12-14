@@ -33,6 +33,10 @@ class OnlineAuthService : public QObject
     }
     bool configure(const Config &config, bool save = true);
     void loadConfiguration(const QString &bundledFile = {});
+    bool usesBundledProject() const
+    {
+        return !m_bundledProject.isEmpty() && m_config.projectUrl == m_bundledProject;
+    }
     bool configured() const
     {
         return validConfig(m_config);
@@ -69,6 +73,7 @@ class OnlineAuthService : public QObject
     void logout();
     void cancel();
   signals:
+    void configurationChanged();
     void signedIn();
     void signedOut();
     void busyChanged(bool busy);
@@ -85,6 +90,7 @@ class OnlineAuthService : public QObject
     void clearSession(bool forget);
     void scheduleRefreshRetry();
     QString m_root;
+    QString m_bundledProject;
     Config m_config;
     QNetworkAccessManager *m_network;
     QPointer<QNetworkReply> m_reply;

@@ -18,3 +18,5 @@
 /recovery/
 /user-data/
 /downloads/
+online-auth.json
+sync-settings.ini

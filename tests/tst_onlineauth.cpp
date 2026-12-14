@@ -39,6 +39,9 @@ class TstOnlineAuth : public QObject
     void configRejectsUnsafe_data();
     void configRejectsUnsafe();
     void configRoundTripHasNoAccountSecrets();
+    void bundledSignUpWithoutSetup();
+    void registrationKeepsPasswordsUntilDialogEnds();
+    void localSettingsTakePrecedence();
     void loginRememberRotateLogout();
     void registrationAndConfirmation();
     void recoveryChangesPasswordThenRevokes();
@@ -74,6 +77,8 @@ void TstOnlineAuth::configRejectsUnsafe_data()
     QTest::newRow("fragment") << "https://abcdefghijklmnopqrst.supabase.co#secret" << key;
     QTest::newRow("secret-key") << config().projectUrl << "sb_secret_fake_for_test_only";
     QTest::newRow("jwt-key") << config().projectUrl << "eyJ.service_role.test";
+    QTest::newRow("newline") << config().projectUrl << (key + "\n");
+    QTest::newRow("empty-query") << (config().projectUrl + "?") << key;
 }
 void TstOnlineAuth::configRejectsUnsafe()
 {
@@ -98,6 +103,112 @@ void TstOnlineAuth::configRoundTripHasNoAccountSecrets()
     QVERIFY(loaded.configured());
     QCOMPARE(loaded.config().projectUrl, config().projectUrl);
     QCOMPARE(network.sent.size(), 0);
+}
+void TstOnlineAuth::bundledSignUpWithoutSetup()
+{
+    QTemporaryDir root, program;
+    Network network;
+    OnlineAuthService bundle(program.path(), nullptr, &network, memory());
+    QVERIFY(bundle.configure(config()));
+    OnlineAuthService service(root.path(), nullptr, &network, memory());
+    service.loadConfiguration(program.filePath("online-auth.json"));
+    QVERIFY(service.configured());
+    QVERIFY(service.usesBundledProject());
+    QVERIFY(!QFile::exists(root.filePath("online-auth.json")));
+    QVERIFY(network.sent.isEmpty());
+    OnlineAccountDialog dialog(&service);
+    QVERIFY(dialog.findChild<QPushButton *>("onlineLogin")->isEnabled());
+    dialog.findChild<QTabWidget *>("onlineAuthTabs")->setCurrentIndex(1);
+    auto *signup = dialog.findChild<QPushButton *>("onlineSignUp");
+    QVERIFY(signup->isEnabled());
+    dialog.findChild<QLineEdit *>("onlineSignEmail")->setText("reader@example.com");
+    auto *password = dialog.findChild<QLineEdit *>("onlineSignPassword");
+    auto *again = dialog.findChild<QLineEdit *>("onlineSignAgain");
+    const QString input = QStringLiteral("fake-password-123");
+    password->setText(input);
+    again->setText(input);
+    network.replies << Reply{};
+    signup->click();
+    QVERIFY(password->text() == input && again->text() == input);
+    QTRY_VERIFY(!service.busy());
+    QVERIFY(password->text() == input && again->text() == input);
+    QCOMPARE(network.sent.size(), 1);
+    QCOMPARE(network.sent.first().request.url(), QUrl(config().projectUrl + "/auth/v1/signup"));
+    QVERIFY(network.sent.first().request.rawHeader("apikey") == config().publishableKey.toUtf8());
+
+    auto *code = dialog.findChild<QLineEdit *>("onlineSignCode");
+    auto *confirm = dialog.findChild<QPushButton *>("onlineConfirm");
+    network.replies << Reply{403, R"({"code":"otp_expired"})"} << Reply{} << good();
+    code->setText("111111");
+    confirm->click();
+    QTRY_VERIFY(!service.busy());
+    QVERIFY(!service.loggedIn() && code->text().isEmpty());
+    QVERIFY(password->text() == input && again->text() == input);
+    dialog.findChild<QPushButton *>("onlineResend")->click();
+    QTRY_VERIFY(!service.busy());
+    QCOMPARE(network.sent.last().request.url().path(), QString("/auth/v1/resend"));
+    QVERIFY(!network.sent.last().body.contains("password"));
+    QVERIFY(password->text() == input && again->text() == input);
+    code->setText("123456");
+    confirm->click();
+    QTRY_VERIFY(service.loggedIn());
+    QCOMPARE(dialog.result(), int(QDialog::Accepted));
+    QVERIFY(password->text().isEmpty() && again->text().isEmpty());
+}
+void TstOnlineAuth::registrationKeepsPasswordsUntilDialogEnds()
+{
+    QTemporaryDir root;
+    Network network;
+    OnlineAuthService service(root.path(), nullptr, &network, memory());
+    QVERIFY(service.configure(config(), false));
+    OnlineAccountDialog dialog(&service);
+    dialog.findChild<QTabWidget *>("onlineAuthTabs")->setCurrentIndex(1);
+    auto *password = dialog.findChild<QLineEdit *>("onlineSignPassword");
+    auto *again = dialog.findChild<QLineEdit *>("onlineSignAgain");
+    auto *signup = dialog.findChild<QPushButton *>("onlineSignUp");
+    QCOMPARE(password->echoMode(), QLineEdit::Password);
+    QCOMPARE(again->echoMode(), QLineEdit::Password);
+    const QString input = QStringLiteral("fake-password-123");
+    password->setText(input);
+    again->setText(input);
+    signup->click();
+    QVERIFY(network.sent.isEmpty());
+    QVERIFY(password->text() == input && again->text() == input);
+    dialog.findChild<QLineEdit *>("onlineSignEmail")->setText("reader@example.com");
+    network.replies << Reply{0, {}, QNetworkReply::HostNotFoundError};
+    signup->click();
+    QTRY_VERIFY(!service.busy());
+    QCOMPARE(network.sent.size(), 1);
+    QVERIFY(password->text() == input && again->text() == input);
+    dialog.reject();
+    QVERIFY(password->text().isEmpty() && again->text().isEmpty());
+}
+void TstOnlineAuth::localSettingsTakePrecedence()
+{
+    QTemporaryDir root, program;
+    Network network;
+    OnlineAuthService bundle(program.path(), nullptr, &network, memory());
+    QVERIFY(bundle.configure(config()));
+    auto other = config();
+    other.projectUrl = "https://zyxwvutsrqponmlkjihg.supabase.co";
+    OnlineAuthService local(root.path(), nullptr, &network, memory());
+    QVERIFY(local.configure(other));
+    OnlineAuthService loaded(root.path(), nullptr, &network, memory());
+    loaded.loadConfiguration(program.filePath("online-auth.json"));
+    QCOMPARE(loaded.config().projectUrl, other.projectUrl);
+    QVERIFY(!loaded.usesBundledProject());
+
+    QFile invalid(root.filePath("online-auth.json"));
+    QVERIFY(invalid.open(QIODevice::WriteOnly));
+    invalid.write("{}");
+    invalid.close();
+    OnlineAuthService broken(root.path(), nullptr, &network, memory());
+    QSignalSpy failed(&broken, &OnlineAuthService::failed);
+    broken.loadConfiguration(program.filePath("online-auth.json"));
+    QCOMPARE(failed.size(), 1);
+    QVERIFY(!broken.configured());
+    QVERIFY(!broken.usesBundledProject());
+    QVERIFY(network.sent.isEmpty());
 }
 void TstOnlineAuth::loginRememberRotateLogout()
 {

@@ -206,8 +206,12 @@ OnlineAccountDialog::OnlineAccountDialog(OnlineAuthService *service, QWidget *pa
                         return;
                     }
                     service->signUp(signEmail->text(), signPass->text());
-                    signPass->clear();
-                    signAgain->clear();
+                });
+        connect(this, &QDialog::finished, this,
+                [signPass, signAgain]
+                {
+                    signPass->setText({});
+                    signAgain->setText({});
                 });
         auto *code = addAccountField(signForm, QStringLiteral("邮件验证码"), "onlineSignCode");
         code->setMaxLength(10);

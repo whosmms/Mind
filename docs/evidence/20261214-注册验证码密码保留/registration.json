@@ -1,0 +1,65 @@
+{
+  "sourceCommit": "2b88e8fddfae3e8a33493b3f86b26831ce69a697",
+  "baseline": "ef50ad5e4a27ea9752750da89f2871f558286fa8",
+  "before": [
+    "FAIL!  : TstOnlineAuth::bundledSignUpWithoutSetup() 'password->text() == input && again->text() == input' returned FALSE. ()",
+    "FAIL!  : TstOnlineAuth::registrationKeepsPasswordsUntilDialogEnds() 'password->text() == input && again->text() == input' returned FALSE. ()",
+    "Totals: 4 passed, 2 failed, 0 skipped, 0 blacklisted, 141ms"
+  ],
+  "after": [
+    "PASS   : TstOnlineAuth::initTestCase()",
+    "PASS   : TstOnlineAuth::bundledSignUpWithoutSetup()",
+    "PASS   : TstOnlineAuth::registrationKeepsPasswordsUntilDialogEnds()",
+    "PASS   : TstOnlineAuth::dialogValidationAndCancel()",
+    "PASS   : TstOnlineAuth::registrationAndConfirmation()",
+    "PASS   : TstOnlineAuth::cleanupTestCase()",
+    "Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted, 141ms"
+  ],
+  "windows125": [
+    "PASS   : TstOnlineAuth::initTestCase()",
+    "PASS   : TstOnlineAuth::bundledSignUpWithoutSetup()",
+    "PASS   : TstOnlineAuth::registrationKeepsPasswordsUntilDialogEnds()",
+    "PASS   : TstOnlineAuth::dialogValidationAndCancel()",
+    "PASS   : TstOnlineAuth::cleanupTestCase()",
+    "Totals: 5 passed, 0 failed, 0 skipped, 0 blacklisted, 334ms"
+  ],
+  "windows150": [
+    "PASS   : TstOnlineAuth::initTestCase()",
+    "PASS   : TstOnlineAuth::bundledSignUpWithoutSetup()",
+    "PASS   : TstOnlineAuth::registrationKeepsPasswordsUntilDialogEnds()",
+    "PASS   : TstOnlineAuth::dialogValidationAndCancel()",
+    "PASS   : TstOnlineAuth::cleanupTestCase()",
+    "Totals: 5 passed, 0 failed, 0 skipped, 0 blacklisted, 438ms"
+  ],
+  "portableAuth": "Totals: 47 passed, 0 failed, 0 skipped, 0 blacklisted, 411ms",
+  "runtimeFilesVerified": 22,
+  "releaseSha256": "D8EC15B1B5BD9D5FB0D3B0123644B6BD2307125B08A1813733A55414FF9DEEC4",
+  "installation": {
+    "success": true,
+    "installedFilesVerified": 192,
+    "portableFilesVerified": 192,
+    "blockedForeignDirectory": true,
+    "reinstallPreservedUnknownFile": true,
+    "uninstallPreservedUnknownFile": true
+  },
+  "package": {
+    "sourceCommit": "2b88e8fddfae3e8a33493b3f86b26831ce69a697",
+    "packagingCommit": "2b88e8fddfae3e8a33493b3f86b26831ce69a697",
+    "compilerVersion": "6.7.4",
+    "packages": [
+      {
+        "path": "LingyaMind-Dev-2b88e8f-Portable.zip",
+        "bytes": 18470114,
+        "sha256": "4C83B9A134BA41EF75843395E65C1F8AC20901605AC2734E24B7E4845E31AA18"
+      },
+      {
+        "path": "LingyaMind-Dev-2b88e8f-Setup.exe",
+        "bytes": 14893710,
+        "sha256": "2CA46CD87254E0E4C3A38E25AE1D5F4B43466B146FBBD73A5569D9AD57C2E590"
+      }
+    ],
+    "published": false,
+    "bundledLogin": true,
+    "installationValidated": true
+  }
+}

@@ -39,6 +39,8 @@ class TstSync : public QObject
 {
     Q_OBJECT
   private slots:
+    void bundledLoginUsesNanjingWithoutUploading();
+    void bundledDefaultsRespectSwitchPauseAndOverride();
     void recoveryOnlyQueuesBytesThatWereSaved();
     void previousVersionOnlyAdvancesAfterAcknowledgement();
     void transportReplaysAfterResponseLoss();
@@ -53,6 +55,68 @@ class TstSync : public QObject
     void cloudMutationsRequireOwningQueue_data();
     void cloudMutationsRequireOwningQueue();
 };
+
+void TstSync::bundledLoginUsesNanjingWithoutUploading()
+{
+    QTemporaryDir directory, program;
+    auth_test::Network authNetwork, cloud;
+    OnlineAuthService bundle(program.path(), nullptr, &authNetwork,
+                             std::make_unique<SessionSecretStore>());
+    QVERIFY(bundle.configure(kAuth));
+    OnlineAuthService auth(directory.path(), nullptr, &authNetwork,
+                           std::make_unique<SessionSecretStore>());
+    auth.loadConfiguration(program.filePath("online-auth.json"));
+    SyncService sync(directory.path(), &auth, nullptr, &cloud);
+    QCOMPARE(sync.origin(), QUrl("https://175.27.233.210"));
+    QVERIFY(!QFile::exists(directory.filePath("sync-settings.ini")));
+    QVERIFY(!sync.binding(directory.filePath("local.lingya"), "local"));
+    QVERIFY(!QFile::exists(directory.filePath("sync/sync.sqlite3")));
+    QVERIFY(cloud.sent.isEmpty());
+    authNetwork.replies << auth_test::good();
+    auth.login("reader@example.com", "fake-password-123", false);
+    QTRY_VERIFY(sync.session());
+    QVERIFY(cloud.sent.isEmpty());
+    cloud.replies << auth_test::Reply{200, "{}"};
+    bool completed = false;
+    sync.request(*sync.session(), "GET", "/v1/projects", {}, {},
+                 [&](SyncService::Response result) { completed = result.ok(); });
+    QTRY_VERIFY(completed);
+    QCOMPARE(cloud.sent.size(), 1);
+    QCOMPARE(cloud.sent.first().request.url(), QUrl("https://175.27.233.210/v1/projects"));
+}
+
+void TstSync::bundledDefaultsRespectSwitchPauseAndOverride()
+{
+    QTemporaryDir directory, program;
+    auth_test::Network authNetwork, cloud;
+    OnlineAuthService bundle(program.path(), nullptr, &authNetwork,
+                             std::make_unique<SessionSecretStore>());
+    QVERIFY(bundle.configure(kAuth));
+    OnlineAuthService auth(directory.path(), nullptr, &authNetwork,
+                           std::make_unique<SessionSecretStore>());
+    auth.loadConfiguration(program.filePath("online-auth.json"));
+    {
+        SyncService sync(directory.path(), &auth, nullptr, &cloud);
+        QVERIFY(sync.configure(""));
+        QVERIFY(sync.paused());
+        auto other = kAuth;
+        other.projectUrl = "https://zyxwvutsrqponmlkjihg.supabase.co";
+        QVERIFY(auth.configure(other));
+        QVERIFY(sync.origin().isEmpty());
+        QVERIFY(auth.configure(kAuth));
+        QCOMPARE(sync.origin(), SyncService::suggestedOrigin());
+    }
+    {
+        SyncService sync(directory.path(), &auth, nullptr, &cloud);
+        QVERIFY(sync.paused());
+        QVERIFY(sync.configure("https://example.test"));
+        QVERIFY(sync.configure(""));
+    }
+    SyncService restarted(directory.path(), &auth, nullptr, &cloud);
+    QCOMPARE(restarted.origin(), QUrl("https://example.test"));
+    QVERIFY(restarted.paused());
+    QVERIFY(cloud.sent.isEmpty());
+}
 
 void TstSync::recoveryOnlyQueuesBytesThatWereSaved()
 {

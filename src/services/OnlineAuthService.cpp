@@ -72,11 +72,11 @@ bool OnlineAuthService::validConfig(const Config &config)
 {
     // 只允许官方托管项目的HTTPS源站；公开标识不是服务端管理密钥。
     static const QRegularExpression host("^[a-z0-9]{20}\\.supabase\\.co$");
-    static const QRegularExpression key("^sb_publishable_[A-Za-z0-9_-]{16,200}$");
-    const QUrl url(config.projectUrl);
+    static const QRegularExpression key(R"(^sb_publishable_[A-Za-z0-9_-]{16,200}\z)");
+    const QUrl url(config.projectUrl, QUrl::StrictMode);
     return url.isValid() && url.scheme() == "https" && host.match(url.host()).hasMatch() &&
-           url.port() == -1 && url.userInfo().isEmpty() && url.query().isEmpty() &&
-           url.fragment().isEmpty() && (url.path().isEmpty() || url.path() == "/") &&
+           url.port() == -1 && url.authority() == url.host() && !url.hasQuery() &&
+           !url.hasFragment() && (url.path().isEmpty() || url.path() == "/") &&
            key.match(config.publishableKey).hasMatch();
 }
 bool OnlineAuthService::validEmail(const QString &email)
@@ -127,28 +127,41 @@ bool OnlineAuthService::configure(const Config &config, bool save)
     m_config = normalized;
     if (!m_injectedStore)
         m_store = createSecretStore("LingyaMind/Auth/" + fingerprint(m_config.projectUrl));
+    emit configurationChanged();
     return true;
 }
 void OnlineAuthService::loadConfiguration(const QString &bundledFile)
 {
     const QString local = m_root + "/online-auth.json";
-    QFile file(QFile::exists(local) ? local : bundledFile);
-    if (file.fileName().isEmpty() || !file.exists())
-        return;
-    if (file.size() > 8192 || !file.open(QIODevice::ReadOnly))
+    const bool hasLocal = QFile::exists(local);
+    const auto readConfig = [this](const QString &path, bool report) -> Config
     {
-        emit failed(QStringLiteral("账号服务配置不可读。"));
-        return;
-    }
-    const auto json = QJsonDocument::fromJson(file.readAll()).object();
-    if (json.size() != 2 || !json.value("projectUrl").isString() ||
-        !json.value("publishableKey").isString())
-    {
-        emit failed(QStringLiteral("账号配置格式无效，请重新配置。"));
-        return;
-    }
-    configure({json.value("projectUrl").toString(), json.value("publishableKey").toString()},
-              false);
+        if (path.isEmpty() || !QFile::exists(path))
+            return {};
+        QFile file(path);
+        if (file.size() > 8192 || !file.open(QIODevice::ReadOnly))
+        {
+            if (report)
+                emit failed(QStringLiteral("账号服务配置不可读。"));
+            return {};
+        }
+        const auto json = QJsonDocument::fromJson(file.readAll()).object();
+        Config value{json.value("projectUrl").toString(), json.value("publishableKey").toString()};
+        if (json.size() != 2 || !validConfig(value))
+        {
+            if (report)
+                emit failed(QStringLiteral("账号配置格式无效，请重新配置。"));
+            return {};
+        }
+        value.projectUrl = QUrl(value.projectUrl).adjusted(QUrl::StripTrailingSlash).toString();
+        return value;
+    };
+    // 本机配置即使出错也不静默切换身份。随包项目仅用于核对默认同步地址的归属。
+    const auto bundled = readConfig(bundledFile, !hasLocal);
+    m_bundledProject = bundled.projectUrl;
+    const auto selected = hasLocal ? readConfig(local, true) : bundled;
+    if (!selected.projectUrl.isEmpty())
+        configure(selected, false);
 }
 QString OnlineAuthService::localUserId() const
 {
