@@ -16,6 +16,16 @@ namespace lingya {
 
 namespace {
 
+// 与画布默认锚点一致，避免同一对端口因一种写法留空而画出两条重叠的线。
+bool samePorts(const FlowEdge &edge, const QString &source, const QString &target)
+{
+    const auto from = [](const QString &port)
+    { return port.isEmpty() ? QStringLiteral("bottom") : port; };
+    const auto to = [](const QString &port)
+    { return port.isEmpty() ? QStringLiteral("top") : port; };
+    return from(edge.sourcePort) == from(source) && to(edge.targetPort) == to(target);
+}
+
 const FlowSheet* findFlow(const Project& project, const ID& sheetId) {
     for (const Sheet& sheet : project.sheets) {
         if (const auto* flow = std::get_if<FlowSheet>(&sheet)) {
@@ -362,7 +372,8 @@ std::variant<ID, AppError> FlowCommands::addEdge(const ID& sheetId, const ID& so
     }
     for (const FlowEdge& edge : flow->edges) {
         if (edge.sourceId == sourceId && edge.targetId == targetId &&
-            edge.sourcePort == trimmedSourcePort && edge.targetPort == trimmedTargetPort) {
+            samePorts(edge, trimmedSourcePort, trimmedTargetPort))
+        {
             return AppError{"DUPLICATE_EDGE",
                             QStringLiteral("相同的连线已存在；不同端口可表达不同含义")};
         }
@@ -466,7 +477,8 @@ std::variant<bool, AppError> FlowCommands::updateEdge(const ID& sheetId, const I
     for (const FlowEdge& edge : flow->edges) {
         if (edge.id == edgeId) continue;
         if (edge.sourceId == next.sourceId && edge.targetId == next.targetId &&
-            edge.sourcePort == next.sourcePort && edge.targetPort == next.targetPort) {
+            samePorts(edge, next.sourcePort, next.targetPort))
+        {
             return AppError{"DUPLICATE_EDGE",
                             QStringLiteral("相同的连线已存在；不同端口可表达不同含义")};
         }

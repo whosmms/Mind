@@ -51,6 +51,8 @@ private:
   QHash<ID, StudyProgress> m_studyProgress;
   // 仅由SnapshotCommand（undo/redo）与replaceProject使用：替换内容并递增会话修订
   void applySnapshot(Project next);
+  void checkSavedState();
+  QByteArray m_savedDigest;
 
   Project m_project;
   qint64 m_sessionRevision = 0;

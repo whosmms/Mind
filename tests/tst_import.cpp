@@ -38,6 +38,7 @@ class TstImport : public QObject
     void corruptArchiveIsRejected();
     void opmlReadsOutlineAndEncodedMarkup();
     void freeMindReadsRichNodesAndFoldedBranches();
+    void freeMindReportsMissingIcons();
     void invalidXmlLeavesNoPartialProject_data();
     void invalidXmlLeavesNoPartialProject();
 };
@@ -162,6 +163,22 @@ void TstImport::opmlReadsOutlineAndEncodedMarkup()
     QCOMPARE(second.order, 1);
     QCOMPARE(second.link, std::optional<QString>("https://example.org/feed.xml"));
     QCOMPARE(topic(sheet, QStringLiteral("中文练习")).parentId, std::optional<ID>(first.id));
+}
+
+void TstImport::freeMindReportsMissingIcons()
+{
+    QTemporaryDir dir;
+    QFile file(dir.filePath("icons.mm"));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    const QByteArray xml = R"(<map><node TEXT="A"><icon BUILTIN="full-1"/>)"
+                           R"(<node TEXT="B"><icon BUILTIN="button_ok"/></node></node></map>)";
+    QCOMPARE(file.write(xml), xml.size());
+    file.close();
+    const auto loaded = MindMapImport::load(file.fileName());
+    QVERIFY(std::holds_alternative<MindMapImport::Result>(loaded));
+    const auto &result = std::get<MindMapImport::Result>(loaded);
+    QCOMPARE(result.topics, 2);
+    QCOMPARE(result.omitted.value(QStringLiteral("图标")), 2);
 }
 
 void TstImport::freeMindReadsRichNodesAndFoldedBranches()

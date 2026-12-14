@@ -305,7 +305,8 @@ void MainWindow::setRecoveryRootForTest(const QString& path) {
     s_recoveryRootForTest = path;   // 空=恢复默认QStandardPaths路径（构造时生效）
 }
 
-MainWindow::MainWindow(QWidget *parent, OnlineAuthService *authService)
+MainWindow::MainWindow(QWidget *parent, OnlineAuthService *authService,
+                       QNetworkAccessManager *syncTransport)
     : QMainWindow(parent), m_doc(new ProjectDocument(this)),
       m_commands(new CommandService(m_doc, this))
 {
@@ -465,7 +466,7 @@ MainWindow::MainWindow(QWidget *parent, OnlineAuthService *authService)
                                             ? QCoreApplication::applicationDirPath() +
                                                   "/online-auth.json"
                                             : QString());
-    m_sync = new SyncService(m_sessionRoot, m_onlineAuth, this);
+    m_sync = new SyncService(m_sessionRoot, m_onlineAuth, this, syncTransport);
     connect(m_sync, &SyncService::stateChanged, this, &MainWindow::updateStatusLine);
     QTimer::singleShot(0, m_onlineAuth, &OnlineAuthService::restore);
     m_recoveryTimer = new QTimer(this);

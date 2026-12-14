@@ -52,7 +52,11 @@ enum class Glyph
     AI,
     Draft,
     Sheet,
-    Fold
+    Fold,
+    Home,
+    Recent,
+    Cloud,
+    Preferences
 };
 QIcon chromeIcon(Glyph glyph);
 } // namespace lingya

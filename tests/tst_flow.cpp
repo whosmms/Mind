@@ -604,6 +604,20 @@ void TstFlow::addEdgeRejectsIdenticalConnection() {
     QVERIFY(std::holds_alternative<AppError>(duplicate));
     QCOMPARE(std::get<AppError>(duplicate).code, QStringLiteral("DUPLICATE_EDGE"));
     QCOMPARE(flowOf(document.project()).edges.size(), 1);
+    const auto revision = document.sessionRevision();
+    const auto same =
+        commands.addEdge(fixture.sheetId, fixture.startId, decision, {}, "bottom", "top");
+    QVERIFY(std::holds_alternative<AppError>(same));
+    QCOMPARE(std::get<AppError>(same).code, QStringLiteral("DUPLICATE_EDGE"));
+    QCOMPARE(document.sessionRevision(), revision);
+    const auto other =
+        commands.addEdge(fixture.sheetId, fixture.startId, decision, {}, "right", "top");
+    QVERIFY(std::holds_alternative<ID>(other));
+    FlowEdgePatch patch;
+    patch.sourcePort = QStringLiteral("bottom");
+    const auto result = commands.updateEdge(fixture.sheetId, std::get<ID>(other), patch);
+    QVERIFY(std::holds_alternative<AppError>(result));
+    QCOMPARE(std::get<AppError>(result).code, QStringLiteral("DUPLICATE_EDGE"));
 }
 
 void TstFlow::addEdgeAllowsDifferentPorts() {

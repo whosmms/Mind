@@ -58,6 +58,11 @@ QIcon chromeIcon(Glyph glyph)
         "M5 3H16L20 7V21H5ZM15 3V8H20M8 12H16M8 15H16M8 18H13",               // Draft
         "M3 3H17V16H3ZM7 20H21V7M7 9H13M10 6V12",                             // Sheet
         "M4 6H20V18H4ZM8 12H16",                                              // Fold
+        "M3 10L12 3L21 10V21H15V14H9V21H3Z",
+        "M3 11A9 9 0 1 1 5 18M3 5V11H9M12 7V12L16 14",
+        "M7 19A5 5 0 0 1 6 9A7 7 0 0 1 19 10A4.5 4.5 0 0 1 18 19Z",
+        "M3 7H7M12 7H21M3 17H13M18 17H21M7 7A2.5 2.5 0 1 0 12 7A2.5 2.5 0 1 0 7 7M13 17A2.5 2.5 0 "
+        "1 0 18 17A2.5 2.5 0 1 0 13 17",
     };
     static QHash<int, QIcon> cache;
     const int key = static_cast<int>(glyph);

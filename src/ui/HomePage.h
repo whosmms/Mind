@@ -28,6 +28,7 @@ class HomePage final : public QWidget
     void templateRequested(QString kind);
     void templateGalleryRequested();
     void openRequested();
+    void importRequested();
     void cloudRequested();
     void recentRequested(QString path);
     void removeRecentRequested(QString path);

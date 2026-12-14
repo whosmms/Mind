@@ -166,6 +166,7 @@ void TstUi::sproutMovesAcrossMainWindow()
     QWidget *area = &window;
     QCOMPARE(sprout->parentWidget(), area);
     QTRY_VERIFY(area->rect().contains(sprout->geometry()) && sprout->isVisible());
+    QTRY_VERIFY(window.centralWidget()->geometry().contains(sprout->geometry()));
     const auto revision = doc->sessionRevision();
     const auto anchor = sprout->rect().center();
     int dialogs = 0;

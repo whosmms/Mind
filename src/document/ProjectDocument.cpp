@@ -2,6 +2,7 @@
 #include "ai/AiMaterial.h"
 #include "domain/Limits.h"
 #include "services/ProjectJson.h"
+#include <QCryptographicHash>
 
 #include <algorithm>
 #include <variant>
@@ -37,6 +38,7 @@ void ProjectDocument::replaceProject(Project next) {
             next = std::move(withSnapshots);
     }
     m_studyProgress.clear();
+    m_savedDigest.clear();
     applySnapshot(std::move(next));
 }
 
@@ -65,10 +67,17 @@ void ProjectDocument::notifyChanged() {
 }
 
 void ProjectDocument::setClean() {
-    // M0简化：由保存流程在保存成功后立即调用（单线程，期间不会有新编辑）。
-    // M1补充：记录clean时的sessionRevision，保存期间发生新编辑则不清除脏标记（§5.1）。
-    // 不在此处发信号：由调用方在完成状态变更后统一notifyChanged()。
+    m_savedDigest =
+        QCryptographicHash::hash(ProjectJson::toBytes(m_project), QCryptographicHash::Sha256);
     m_dirty = false;
+}
+
+void ProjectDocument::checkSavedState()
+{
+    // 用回放后的实际内容比较，避免遗漏独立于撤销栈的复习进度和工作表位置。
+    m_dirty = m_savedDigest.isEmpty() ||
+              m_savedDigest != QCryptographicHash::hash(ProjectJson::toBytes(m_project),
+                                                        QCryptographicHash::Sha256);
 }
 
 bool ProjectDocument::setActiveSheet(const ID& sheetId) {

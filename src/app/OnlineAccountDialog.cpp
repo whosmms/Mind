@@ -9,6 +9,7 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
+#include <QStyle>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
@@ -63,6 +64,7 @@ OnlineAccountDialog::OnlineAccountDialog(OnlineAuthService *service, QWidget *pa
         new QLabel(settings ? QStringLiteral("供维护者设置已有的账号服务适配器。")
                             : QStringLiteral("使用邮箱登录、注册或找回密码。工程文件保存在本机。"),
                    this);
+    intro->setObjectName("onlineAuthIntro");
     intro->setWordWrap(true);
     layout->addWidget(intro);
     auto *status = new QLabel(this);
@@ -145,6 +147,17 @@ OnlineAccountDialog::OnlineAccountDialog(OnlineAuthService *service, QWidget *pa
     {
         auto *tabs = new QTabWidget(this);
         tabs->setObjectName("onlineAuthTabs");
+        connect(tabs, &QTabWidget::currentChanged, this,
+                [title, intro](int page)
+                {
+                    title->setText(page == 1   ? QStringLiteral("注册灵芽思维")
+                                   : page == 2 ? QStringLiteral("找回密码")
+                                               : QStringLiteral("登录灵芽思维"));
+                    intro->setText(
+                        page == 1   ? QStringLiteral("使用邮箱注册，收到验证码后即可登录。")
+                        : page == 2 ? QStringLiteral("向注册邮箱发送验证码，再设置新密码。")
+                                    : QStringLiteral("使用邮箱登录，工程仍可在本机离线保存。"));
+                });
         layout->addWidget(tabs, 1);
         QList<QPushButton *> requests;
         const auto page = [tabs](const QString &title)
@@ -190,10 +203,12 @@ OnlineAccountDialog::OnlineAccountDialog(OnlineAuthService *service, QWidget *pa
         auto *signForm = page(QStringLiteral("注册"));
         auto *signEmail = addAccountField(signForm, QStringLiteral("邮箱"), "onlineSignEmail");
         signEmail->setPlaceholderText(QStringLiteral("name@example.com"));
-        auto *signPass = addAccountField(signForm, QStringLiteral("密码（12至128字符）"),
-                                         "onlineSignPassword", true);
+        auto *signPass =
+            addAccountField(signForm, QStringLiteral("密码"), "onlineSignPassword", true);
+        signPass->setPlaceholderText(QStringLiteral("12 至 128 个字符"));
         auto *signAgain =
             addAccountField(signForm, QStringLiteral("确认密码"), "onlineSignAgain", true);
+        signAgain->setPlaceholderText(QStringLiteral("再次输入密码"));
         auto *signup = button(signForm, QStringLiteral("注册并发送验证码"), "onlineSignUp");
         signup->setProperty("primary", true);
         signForm->addRow(signup);
@@ -217,6 +232,7 @@ OnlineAccountDialog::OnlineAccountDialog(OnlineAuthService *service, QWidget *pa
         code->setMaxLength(10);
         code->setPlaceholderText(QStringLiteral("输入邮件中的验证码"));
         auto *confirm = button(signForm, QStringLiteral("验证邮箱并登录"), "onlineConfirm");
+        connect(code, &QLineEdit::returnPressed, confirm, &QPushButton::click);
         connect(confirm, &QPushButton::clicked, this,
                 [=]
                 {
@@ -227,9 +243,42 @@ OnlineAccountDialog::OnlineAccountDialog(OnlineAuthService *service, QWidget *pa
         connect(resend, &QPushButton::clicked, this,
                 [=] { service->resendConfirmation(signEmail->text()); });
         auto *verifyActions = new QHBoxLayout;
+        verifyActions->setSpacing(8);
         verifyActions->addWidget(confirm, 1);
         verifyActions->addWidget(resend);
         signForm->addRow(verifyActions);
+        const auto verifyStep = [signup, confirm](bool verifying)
+        {
+            signup->setText(verifying ? QStringLiteral("重新提交注册信息")
+                                      : QStringLiteral("注册并发送验证码"));
+            signup->setProperty("primary", !verifying);
+            confirm->setProperty("primary", verifying);
+            for (auto *control : {signup, confirm})
+            {
+                control->style()->unpolish(control);
+                control->style()->polish(control);
+                control->update();
+            }
+        };
+        connect(service, &OnlineAuthService::completed, this,
+                [tabs, code, verifyStep]
+                {
+                    if (tabs->currentIndex() != 1)
+                        return;
+                    verifyStep(true);
+                    code->setFocus(Qt::OtherFocusReason);
+                    code->selectAll();
+                });
+        for (auto *field : {signEmail, signPass, signAgain})
+            connect(field, &QLineEdit::textEdited, this,
+                    [=]
+                    {
+                        if (confirm->property("primary").toBool())
+                        {
+                            verifyStep(false);
+                            code->clear();
+                        }
+                    });
         auto *resetForm = page(QStringLiteral("找回密码"));
         auto *resetEmail =
             addAccountField(resetForm, QStringLiteral("注册邮箱"), "onlineResetEmail");
@@ -242,10 +291,12 @@ OnlineAccountDialog::OnlineAccountDialog(OnlineAuthService *service, QWidget *pa
             addAccountField(resetForm, QStringLiteral("邮件验证码"), "onlineResetCode");
         resetCode->setMaxLength(10);
         resetCode->setPlaceholderText(QStringLiteral("输入邮件中的验证码"));
-        auto *resetPass = addAccountField(resetForm, QStringLiteral("新密码（12至128字符）"),
-                                          "onlineResetPassword", true);
+        auto *resetPass =
+            addAccountField(resetForm, QStringLiteral("新密码"), "onlineResetPassword", true);
+        resetPass->setPlaceholderText(QStringLiteral("12 至 128 个字符"));
         auto *resetAgain =
             addAccountField(resetForm, QStringLiteral("确认新密码"), "onlineResetAgain", true);
+        resetAgain->setPlaceholderText(QStringLiteral("再次输入新密码"));
         auto *reset = button(resetForm, QStringLiteral("验证并重设密码"), "onlineReset");
         reset->setProperty("primary", true);
         resetForm->addRow(reset);

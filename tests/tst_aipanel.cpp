@@ -158,7 +158,6 @@ void TstAiPanel::failureShowsErrorCode() {
 
 void TstAiPanel::cancelShowsCanceled() {
     FakeAiProvider provider;
-    provider.setLatencyMs(3000);   // 让请求挂住，等取消
     SessionSecretStore store;
     AiService service(&provider, &store);
     AiPanel panel(&service);
@@ -170,10 +169,18 @@ void TstAiPanel::cancelShowsCanceled() {
     QVERIFY(status != nullptr);
     QVERIFY(cancelButton != nullptr);
 
+    auto *preview = panel.findChild<QTextBrowser *>("aiPreview");
+    auto *apply = panel.findChild<QPushButton *>("aiApply");
+    QVERIFY(preview && apply);
+    panel.findChild<QPushButton *>("aiGenerateMap")->click();
+    QTRY_VERIFY_WITH_TIMEOUT(apply->isEnabled() && !preview->toPlainText().isEmpty(), 3000);
+    provider.setLatencyMs(3000); // 第二次请求等待取消。
     panel.findChild<QPushButton*>(QStringLiteral("aiGenerateMap"))->click();
     QTRY_VERIFY_WITH_TIMEOUT(cancelButton->isEnabled(), 1000);
     cancelButton->click();
     QTRY_VERIFY_WITH_TIMEOUT(status->text().contains(QStringLiteral("已取消")), 3000);
+    QVERIFY(!apply->isEnabled());
+    QVERIFY(preview->toPlainText().isEmpty());
 }
 
 void TstAiPanel::testConnectionShowsModel() {

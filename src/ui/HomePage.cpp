@@ -18,6 +18,7 @@
 #include <QScrollArea>
 #include <QShortcut>
 #include <QStyle>
+#include <QStylePainter>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -50,11 +51,12 @@ QString distinguishingFolder(const QString &folder, const QStringList &folders)
 
 QIcon preview(const QString &kind, const QColor &accent)
 {
-    QPixmap image(240, 112);
+    QPixmap image(480, 224);
+    image.setDevicePixelRatio(2);
     image.fill(Qt::transparent);
     QPainter p(&image);
     p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(accent, 2));
+    p.setPen(QPen(accent, 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     p.setBrush(QColor("#DDF2E7"));
     const auto node = [&p](qreal x, qreal y, qreal w = 38)
     { p.drawRoundedRect(QRectF(x, y, w, 24), 7, 7); };
@@ -108,6 +110,94 @@ QIcon preview(const QString &kind, const QColor &accent)
     }
     return QIcon(image);
 }
+
+// 卡片仍是原生按钮，键盘激活、焦点顺序和屏幕阅读器沿用 Qt 行为。
+class TemplateButton final : public QPushButton
+{
+  public:
+    TemplateButton(const QString &title, const QString &hint, const QColor &tint, QWidget *parent)
+        : QPushButton(title, parent), m_hint(hint), m_tint(tint)
+    {
+        setAccessibleDescription(hint);
+        setCursor(Qt::PointingHandCursor);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    }
+
+    QSize sizeHint() const override
+    {
+        return {qMax(190, fontMetrics().horizontalAdvance(text()) + 70), 148};
+    }
+
+  protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QStyleOptionButton option;
+        initStyleOption(&option);
+        option.text.clear();
+        option.icon = {};
+        QStylePainter painter(this);
+        painter.drawControl(QStyle::CE_PushButton, option);
+        painter.setRenderHint(QPainter::Antialiasing);
+        if (isDown())
+            painter.translate(0, 1);
+        const QRect band = rect().adjusted(10, 10, -10, -64);
+        auto wash = m_tint;
+        wash.setAlpha(underMouse() ? 36 : 21);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(wash);
+        painter.drawRoundedRect(band, 8, 8);
+        const auto size = QSize(140, 66).boundedTo(band.size());
+        const QRect artwork(band.center() - QPoint(size.width() / 2, size.height() / 2), size);
+        icon().paint(&painter, artwork);
+        const auto ink = palette().color(QPalette::ButtonText);
+        auto label = font();
+        label.setWeight(QFont::DemiBold);
+        painter.setFont(label);
+        painter.setPen(ink);
+        painter.drawText(16, height() - 59, width() - 48, 26, Qt::AlignVCenter | Qt::AlignLeft,
+                         text());
+        label.setPixelSize(12);
+        label.setWeight(QFont::Normal);
+        painter.setFont(label);
+        auto muted = ink;
+        muted.setAlpha(195);
+        painter.setPen(muted);
+        painter.drawText(16, height() - 34, width() - 28, 20, Qt::AlignVCenter | Qt::AlignLeft,
+                         m_hint);
+        painter.setPen(QPen(underMouse() ? ink : muted, 1.6, Qt::SolidLine, Qt::RoundCap));
+        const QPoint tip(width() - 18, height() - 44);
+        painter.drawLine(tip - QPoint(11, 0), tip);
+        painter.drawLine(tip - QPoint(4, 4), tip);
+        painter.drawLine(tip - QPoint(4, -4), tip);
+    }
+
+  private:
+    QString m_hint;
+    QColor m_tint;
+};
+
+class ProjectBanner final : public QFrame
+{
+  public:
+    using QFrame::QFrame;
+
+  protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        QFrame::paintEvent(event);
+        if (width() < 500)
+            return;
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        for (int x = width() - 15; x > width() * 0.45; x -= 16)
+        {
+            painter.setBrush(QColor(230, 255, 245, 4 + 48 * (x / qreal(width()) - 0.45)));
+            for (int y = 14; y < height() - 8; y += 16)
+                painter.drawEllipse(QPointF(x, y), 1.15, 1.15);
+        }
+    }
+};
 } // namespace
 
 HomePage::HomePage(QWidget *parent) : QWidget(parent)
@@ -133,23 +223,40 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     brandRow->addStretch();
     navLayout->addLayout(brandRow);
     navLayout->addSpacing(28);
-    auto *active = new QLabel(QStringLiteral("  首页"), nav);
+    auto *active = new QPushButton(chromeIcon(Glyph::Home), QStringLiteral("首页"), nav);
     active->setObjectName("homeActiveNavigation");
+    active->setCheckable(true);
+    active->setChecked(true);
     navLayout->addWidget(active);
     auto *recentNav = new QPushButton(QStringLiteral("最近工程"), nav);
     recentNav->setObjectName("homeRecentNavigation");
+    recentNav->setIcon(chromeIcon(Glyph::Recent));
     navLayout->addWidget(recentNav);
     auto *cloud = new QPushButton(QStringLiteral("云端工程"), nav);
     cloud->setObjectName("homeCloudProjects");
+    cloud->setIcon(chromeIcon(Glyph::Cloud));
     navLayout->addWidget(cloud);
     connect(cloud, &QPushButton::clicked, this, &HomePage::cloudRequested);
+    auto *importMap = new QPushButton(chromeIcon(Glyph::Open), QStringLiteral("导入导图"), nav);
+    importMap->setObjectName("homeImport");
+    importMap->setToolTip(QStringLiteral("导入 XMind、OPML 或 FreeMind 文件"));
+    navLayout->addWidget(importMap);
+    connect(importMap, &QPushButton::clicked, this, &HomePage::importRequested);
     navLayout->addStretch();
     auto *preferences = new QPushButton(QStringLiteral("设置与帮助"), nav);
     preferences->setObjectName("homePreferences");
+    preferences->setIcon(chromeIcon(Glyph::Preferences));
     navLayout->addWidget(preferences);
     connect(preferences, &QPushButton::clicked, this, &HomePage::preferencesRequested);
     root->addWidget(nav);
     auto *scroll = new QScrollArea(this);
+    connect(active, &QPushButton::clicked, this,
+            [this, active, scroll]
+            {
+                active->setChecked(true);
+                m_recentSearch->clear();
+                scroll->ensureVisible(0, 0);
+            });
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -160,10 +267,10 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     content->setContentsMargins(36, 30, 36, 30);
     content->setSpacing(22);
     content->setAlignment(Qt::AlignTop);
-    auto *hero = new QWidget(main);
+    auto *hero = new ProjectBanner(main);
     hero->setObjectName("homeHero");
     auto *coverRow = new QHBoxLayout(hero);
-    coverRow->setContentsMargins(22, 18, 22, 18);
+    coverRow->setContentsMargins(24, 22, 24, 22);
     coverRow->setSpacing(16);
     auto *heroLayout = new QVBoxLayout;
     heroLayout->setSpacing(8);
@@ -171,10 +278,11 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     m_cover = new QLabel(hero);
     m_cover->setObjectName("homeCurrentPreview");
     m_cover->setAccessibleName(QStringLiteral("当前工作表预览"));
-    m_cover->setFixedSize(162, 84);
+    m_cover->setFixedSize(190, 100);
     m_cover->setAlignment(Qt::AlignCenter);
     coverRow->addWidget(m_cover);
     auto *projectHeading = new QLabel(QStringLiteral("当前工程"), hero);
+    projectHeading->setObjectName("homeProjectHeading");
     projectHeading->setProperty("secondary", true);
     heroLayout->addWidget(projectHeading);
     m_current = new QLabel(hero);
@@ -185,6 +293,7 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     heroLayout->addWidget(m_current);
     auto *actions = new QHBoxLayout;
     auto *resume = new QPushButton(QStringLiteral("继续编辑"), hero);
+    resume->setIcon(chromeIcon(Glyph::Edit));
     resume->setObjectName("homeContinue");
     resume->setProperty("primary", true);
     connect(resume, &QPushButton::clicked, this, &HomePage::continueRequested);
@@ -215,15 +324,19 @@ HomePage::HomePage(QWidget *parent) : QWidget(parent)
     const QStringList kinds{"mindmap", "fishbone", "flowchart", "gantt"};
     const QStringList names{QStringLiteral("思维导图"), QStringLiteral("鱼骨图"),
                             QStringLiteral("流程图"), QStringLiteral("甘特图")};
+    const QStringList hints{QStringLiteral("梳理知识与想法"), QStringLiteral("分析问题与成因"),
+                            QStringLiteral("设计步骤与分支"), QStringLiteral("安排任务与进度")};
+    const QVector<QColor> tints{QColor("#298969"), QColor("#4C80C3"), QColor("#8361AC"),
+                                QColor("#BF812F")};
     for (int i = 0; i < kinds.size(); ++i)
     {
-        auto *button = new QPushButton(names.at(i), cards);
+        auto *button = new TemplateButton(names.at(i), hints.at(i), tints.at(i), cards);
         button->setObjectName(QStringLiteral("homeTemplate_") + kinds.at(i));
         button->setProperty("templateCard", true);
         button->setProperty("diagramKind", kinds.at(i));
         button->setIcon(preview(kinds.at(i), m_previewAccent));
         button->setIconSize(QSize(100, 48));
-        button->setFixedHeight(108);
+        button->setFixedHeight(148);
         button->setMinimumWidth(0);
         connect(button, &QPushButton::clicked, this,
                 [this, kind = kinds.at(i)] { emit templateRequested(kind); });
@@ -404,10 +517,10 @@ void HomePage::filterRecents()
     m_recents->setVisible(first != nullptr);
     sizeRecentRows();
     m_recentSearch->setVisible(m_recents->count() > 0);
-    m_empty->setText(
-        m_recents->count()
-            ? QStringLiteral("未找到匹配的最近工程。")
-            : QStringLiteral("还没有最近工程。选择上方模板，或打开本地 .lingya 文件。"));
+    m_empty->setText(m_recents->count()
+                         ? QStringLiteral("未找到匹配的最近工程。")
+                         : QStringLiteral("还没有最近工程\n打开或保存的工程会显示在这里。"));
+    m_empty->setAlignment(Qt::AlignCenter);
     m_empty->setVisible(!first);
 }
 
@@ -438,7 +551,7 @@ void HomePage::sizeRecentRows()
 void HomePage::setCurrentTitle(const QString &title, const QIcon &preview)
 {
     m_current->setText(title.trimmed().isEmpty() ? QStringLiteral("未命名导图") : title);
-    m_cover->setPixmap(preview.pixmap(QSize(148, 72), devicePixelRatioF()));
+    m_cover->setPixmap(preview.pixmap(QSize(174, 84), devicePixelRatioF()));
     m_cover->setVisible(!preview.isNull() && width() >= 760);
 }
 

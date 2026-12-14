@@ -3,6 +3,7 @@
 #include "graphics/CanvasImageItem.h"
 #include "services/ImageService.h"
 #include "services/OnlineAuthService.h"
+#include "services/SyncService.h"
 #include "services/TemplateLibrary.h"
 #include <QBuffer>
 #include <QContextMenuEvent>
@@ -219,6 +220,7 @@ private slots:
     void topRightAccountShowsPreview_data();
     void topRightAccountShowsPreview();
     void onlineIdentityKeepsLocalDocumentAndHistory();
+    void cloudRefreshKeepsExactSelection();
     void inlineStyleKeepsUneditedValues_data();
     void inlineStyleKeepsUneditedValues();
     void inlineMetadataAndDraftIsolation();
@@ -2687,6 +2689,74 @@ void TstUi::topRightAccountShowsPreview()
     QCOMPARE(document->sessionRevision(), revision);
     QCOMPARE(window.currentProjectId(), projectId);
     QCOMPARE(window.currentRootTitle(), QStringLiteral("编辑内容保留在本机"));
+}
+
+void TstUi::cloudRefreshKeepsExactSelection()
+{
+    QTemporaryDir root;
+    MainWindow::setSessionRootForTest(root.path());
+    const auto restoreRoot =
+        qScopeGuard([this] { MainWindow::setSessionRootForTest(m_sessionDir.path()); });
+    auth_test::Network network, cloud;
+    auto *auth = new OnlineAuthService(root.path(), nullptr, &network,
+                                       std::make_unique<SessionSecretStore>());
+    QVERIFY(auth->configure(
+        {"https://abcdefghijklmnopqrst.supabase.co", "sb_publishable_offline_test_only_123456"},
+        false));
+    MainWindow window(nullptr, auth, &cloud);
+    auto *sync = window.findChild<SyncService *>();
+    QVERIFY(sync && sync->configure("https://example.test"));
+    QCoreApplication::processEvents();
+    network.replies << auth_test::good();
+    auth->login("reader@example.com", "fake-password-123", false);
+    QTRY_VERIFY(sync->session());
+    const auto page = [](const QJsonArray &items)
+    { return auth_test::Reply{200, QJsonDocument(QJsonObject{{"items", items}}).toJson()}; };
+    const auto project = [](const QString &name)
+    {
+        return QJsonObject{{"title", name},
+                           {"id", QUuid::createUuid().toString(QUuid::WithoutBraces)},
+                           {"head_revision", 3},
+                           {"etag", "test"}};
+    };
+    const auto a = project("A"), b = project("B");
+    const QJsonObject v1{{"revision", 1}}, v2{{"revision", 2}}, v3{{"revision", 3}};
+    cloud.replies << page({a, b}) << page({b, a}) << page({v2, v1}) << page({v3, v2, v1})
+                  << page({v3, v2});
+    bool finished = false;
+    QTimer::singleShot(0, &window,
+                       [&]
+                       {
+                           auto *dialog = window.findChild<QDialog *>("cloudProjects");
+                           QVERIFY(dialog);
+                           const auto close = qScopeGuard([dialog] { dialog->reject(); });
+                           auto *rows = dialog->findChild<QListWidget *>("cloudProjectList");
+                           auto *history = dialog->findChild<QPushButton *>("cloudHistory");
+                           auto *refresh = dialog->findChild<QPushButton *>("cloudRefresh");
+                           auto *restore = dialog->findChild<QPushButton *>("cloudRestore");
+                           QVERIFY(rows && history && refresh && restore);
+                           QTRY_COMPARE(rows->count(), 2);
+                           rows->setCurrentRow(1);
+                           refresh->click();
+                           QTRY_VERIFY(refresh->isEnabled());
+                           QCOMPARE(rows->currentRow(), 0);
+                           QVERIFY(rows->currentItem()->text().startsWith("B"));
+                           history->click();
+                           QTRY_COMPARE(rows->count(), 2);
+                           rows->setCurrentRow(1);
+                           refresh->click();
+                           QTRY_COMPARE(rows->count(), 3);
+                           QCOMPARE(rows->currentRow(), 2);
+                           QVERIFY(restore->isEnabled());
+                           refresh->click();
+                           QTRY_COMPARE(rows->count(), 2);
+                           QCOMPARE(rows->currentRow(), -1);
+                           QVERIFY(!restore->isEnabled());
+                           finished = true;
+                       });
+    window.findChild<QAction *>("showCloudProjects")->trigger();
+    QVERIFY(finished);
+    QCOMPARE(cloud.sent.size(), 5);
 }
 
 void TstUi::onlineIdentityKeepsLocalDocumentAndHistory()
@@ -5830,6 +5900,18 @@ void TstUi::desktopChromeModesAndResponsiveLayout()
     QVERIFY(!moreMenu->actions().contains(compactRibbon));
     QVERIFY(window.findChild<QToolButton *>("chrome_undoEdit")->isVisible());
     QVERIFY(window.findChild<QToolButton *>("chrome_showSearch")->isVisible());
+    auto *outlineDock = window.findChild<QDockWidget *>("outlineDock");
+    auto *rail = window.findChild<QToolBar *>("editorNavigation");
+    QVERIFY(outlineDock && rail && outlineDock->isHidden());
+    QVERIFY(rail->actions().contains(outlineDock->toggleViewAction()));
+    QVERIFY(rail->actions().contains(property->toggleViewAction()));
+    outlineDock->toggleViewAction()->trigger();
+    QVERIFY(outlineDock->isVisible());
+    outlineDock->toggleViewAction()->trigger();
+    QTRY_VERIFY(view->width() > window.width() * 0.85);
+    auto *zoom = window.findChild<QWidget *>("canvasZoomControls");
+    QCOMPARE(zoom->findChild<QToolButton *>("chrome_fitTopic")->toolButtonStyle(),
+             Qt::ToolButtonTextBesideIcon);
     QVERIFY(view->width() >= 400);
     window.findChild<QAction *>("fitTopic")->trigger();
     save(QStringLiteral("03-主编辑器-800"));
@@ -5973,6 +6055,8 @@ void TstUi::homeNavigationKeepsEditorState()
     window.showHomePage();
     auto *home = window.findChild<HomePage *>();
     QVERIFY(home->isVisible());
+    auto *importButton = home->findChild<QPushButton *>("homeImport");
+    QVERIFY(importButton && importButton->isVisible() && !importButton->icon().isNull());
     QVERIFY(!window.findChild<QAction *>("undoEdit")->isEnabled());
     QVERIFY(!window.findChild<QAction *>("pasteTopic")->isEnabled());
     const QString captures = qEnvironmentVariable("LINGYA_UI_DETAIL_CAPTURE_DIR");

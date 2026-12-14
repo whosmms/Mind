@@ -58,6 +58,7 @@ class SproutCompanion final : public QAbstractButton
     QTimer m_animation;
     QElapsedTimer m_clock;
     QPointF m_relativePosition{0.97, 0.91};
+    bool m_customPosition = false;
     QPoint m_grabOffset;
     QPoint m_pressGlobal;
     QRect m_pressRect;

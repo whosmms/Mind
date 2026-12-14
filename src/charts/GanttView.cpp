@@ -84,15 +84,34 @@ void addDependency(QGraphicsScene* scene, const QVector<GanttBar>& bars, const G
 
     QPainterPath path;
     path.moveTo(x1, y1);
-    path.lineTo(routeX, y1);
-    path.lineTo(routeX, y2);
+    if (routeX > x1 && routeX < x2 - kArrowSize)
+    {
+        path.lineTo(routeX, y1);
+        path.lineTo(routeX, y2);
+    }
+    else
+    {
+        // 紧邻日期或中间行挡住折点时，沿行间空隙绕行，从左侧进入后继任务。
+        const qreal sign = y2 > y1 ? 1.0 : -1.0;
+        const qreal outY = y1 + sign * kRowHeight / 2.0;
+        const qreal inY = y2 - sign * kRowHeight / 2.0;
+        constexpr int gap = kArrowSize + 3;
+        path.lineTo(x1 + gap, y1);
+        path.lineTo(x1 + gap, outY);
+        if (outY != inY)
+        {
+            path.lineTo(routeX, outY);
+            path.lineTo(routeX, inY);
+        }
+        path.lineTo(x2 - gap, inY);
+        path.lineTo(x2 - gap, y2);
+    }
     path.lineTo(x2, y2);
     scene->addPath(path, QPen(primaryColor(), 1.0, Qt::DashLine));
 
-    const qreal direction = (x2 >= routeX) ? 1.0 : -1.0;
     QPolygonF head;
-    head << QPointF(x2, y2) << QPointF(x2 - direction * kArrowSize, y2 - kArrowSize * 0.6)
-         << QPointF(x2 - direction * kArrowSize, y2 + kArrowSize * 0.6);
+    head << QPointF(x2, y2) << QPointF(x2 - kArrowSize, y2 - kArrowSize * 0.6)
+         << QPointF(x2 - kArrowSize, y2 + kArrowSize * 0.6);
     scene->addPolygon(head, Qt::NoPen, QBrush(primaryColor()));
 }
 

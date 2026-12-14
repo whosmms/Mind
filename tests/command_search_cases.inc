@@ -86,7 +86,10 @@ void TstUi::commandSearchFiltersAndExecutes()
     const auto revision = doc->sessionRevision();
     auto *view = window.findChild<QGraphicsView *>("topicPreview");
     view->setFocus();
-    QTest::keyClick(&window, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+    QTRY_VERIFY(view->hasFocus());
+    QTRY_COMPARE(QGuiApplication::focusWindow(), window.windowHandle());
+    QTest::keyClick(view, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
     QTRY_VERIFY(query->hasFocus());
     QVERIFY(!QApplication::activeModalWidget());
     QCOMPARE(list->currentRow(), 0);
@@ -210,6 +213,19 @@ void TstUi::topCommandBarStaysInSingleRow()
     }
     QVERIFY(right < query->geometry().left());
     QCOMPARE(strip->findChildren<QToolButton *>(QString(), Qt::FindDirectChildrenOnly).size(), 3);
+    auto *ribbon = window.findChild<QTabWidget *>("ribbonTabs");
+    auto *ribbonPage = qobject_cast<QScrollArea *>(ribbon->currentWidget());
+    QVERIFY(ribbonPage);
+    // 等功能区按最终窗口尺寸重新分组，可见按钮必须完整落在当前页内。
+    const auto buttonsFit = [ribbonPage]
+    {
+        for (auto *item : ribbonPage->findChildren<QToolButton *>())
+            if (item->isVisible() && !ribbonPage->viewport()->rect().contains(QRect(
+                                         item->mapTo(ribbonPage->viewport(), QPoint()), item->size())))
+                return false;
+        return true;
+    };
+    QTRY_VERIFY(buttonsFit());
     const auto capture = qEnvironmentVariable("LINGYA_TOP_COMMAND_CAPTURE_DIR");
     if (!capture.isEmpty())
         QVERIFY(

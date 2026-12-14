@@ -145,7 +145,11 @@ QString styleSheet(const QString &theme)
     }
     else if (theme == "lavender")
     {
-        style.replace("#247A62", "#675087")
+        style.replace("#153F36", "#392D52")
+            .replace("#216A56", "#645289")
+            .replace("#BAE6D3", "#E5DCFA")
+            .replace("#184D3F", "#453567")
+            .replace("#247A62", "#675087")
             .replace("#DDF2E7", "#EDE6F5")
             .replace("#F0F7F2", "#F3EFF8")
             .replace("#EDF6F0", "#F3EFF8")

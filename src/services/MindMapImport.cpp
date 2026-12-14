@@ -642,6 +642,11 @@ bool parseFreeMindNode(QXmlStreamReader &xml, Topic &topic, QVector<Connection> 
             links.append({topic.sourceId, attribute(xml, "DESTINATION"), {}});
             xml.skipCurrentElement();
         }
+        else if (xml.name() == QLatin1StringView("icon"))
+        {
+            ++topic.omitted[QStringLiteral("图标")];
+            xml.skipCurrentElement();
+        }
         else
         {
             xml.skipCurrentElement();
