@@ -40,6 +40,7 @@ class SyncService : public QObject
         return m_paused;
     }
     static QUrl normalizedOrigin(const QString &text);
+    static QUrl suggestedOrigin();
     bool configure(const QString &origin);
     std::optional<quint64> session() const;
 

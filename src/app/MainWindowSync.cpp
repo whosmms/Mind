@@ -357,7 +357,9 @@ void MainWindow::configureCloudSync()
         this, QStringLiteral("云同步服务设置"),
         m_sync->paused() ? QStringLiteral("云同步已暂停。确认 HTTPS 源站即可恢复发送。")
                          : QStringLiteral("HTTPS 同步源站（留空暂停发送）"),
-        QLineEdit::Normal, m_sync->origin().toString(), &accepted);
+        QLineEdit::Normal,
+        (m_sync->origin().isEmpty() ? SyncService::suggestedOrigin() : m_sync->origin()).toString(),
+        &accepted);
     if (accepted && !m_sync->configure(address))
         QMessageBox::warning(this, QStringLiteral("云同步服务设置"),
                              QStringLiteral("请输入 HTTPS 源站地址，并检查本机配置目录是否可写。"));
