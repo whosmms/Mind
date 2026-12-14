@@ -3,6 +3,8 @@
 param(
     [Parameter(Mandatory)][string]$CandidateDirectory,
     [Parameter(Mandatory)][string[]]$ValidationReport,
+    [ValidateNotNullOrEmpty()][string]$PublicAuthFile,
+    [switch]$SkipEntryUpdate,
     [string]$Compiler = 'D:/mind/.tools/InnoSetup-6.7.4/ISCC.exe'
 )
 $ErrorActionPreference = 'Stop'
@@ -28,6 +30,7 @@ foreach ($relative in $requiredRuntime) {
 }
 foreach ($entry in $manifest.files) {
     $relative = $entry.path.Replace('\','/')
+    if ($relative -notin $requiredRuntime) { throw '只能从干净的运行文件清单打包，请用 PublicAuthFile 单独指定公开配置。' }
     if ($relative -match '(^/|:|(^|/)\.\.(/|$))') { throw '运行文件清单路径越界' }
     $file = Join-Path (Join-Path $candidate 'program') $relative
     if ((Get-Item -LiteralPath $file -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw '运行文件不能是链接' }
@@ -37,7 +40,13 @@ $compiler = (Resolve-Path -LiteralPath $Compiler).Path
 $compilerSource = Get-Content -LiteralPath (Join-Path (Split-Path $compiler -Parent) '工具来源.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($compilerSource.version -ne '6.7.4' -or (Get-AuthenticodeSignature -LiteralPath $compiler).Status -ne 'Valid') { throw '安装器编译器必须为已登记并核对签名的6.7.4' }
 if (@(Get-ChildItem -LiteralPath $candidate -Recurse -Force | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }).Count) { throw '分发源目录不能含链接' }
-if (@(Get-ChildItem -LiteralPath (Join-Path $candidate 'program') -Recurse -File).Count -ne $manifest.files.Count) { throw '程序目录有未登记文件' }
+if (@(Get-ChildItem -LiteralPath (Join-Path $candidate 'program') -Force -Recurse -File).Count -ne $manifest.files.Count) { throw '程序目录有未登记文件' }
+if (@($manifest.files).Count -ne @($requiredRuntime).Count) { throw '运行文件清单有重复或额外项。' }
+if ($PublicAuthFile) {
+    . (Join-Path $PSScriptRoot '准备联网候选.ps1')
+    $candidate = New-LingyaOnlineCandidate -Source $candidate -PublicAuthFile $PublicAuthFile -Isolated:$SkipEntryUpdate
+    $verified = & $sync -CandidateDirectory $candidate -ValidationReport $ValidationReport -ValidateOnly
+}
 $payload = Join-Path $candidate '分发内容'
 $output = Join-Path $candidate '安装包与便携包'
 if ((Test-Path -LiteralPath $payload) -or (Test-Path -LiteralPath $output)) { throw '分发目录已经存在，不覆盖旧交付' }
@@ -69,6 +78,12 @@ try {
 } finally { $env:TEMP=$oldTemp; $env:TMP=$oldTmp }
 $setup = Join-Path $output ('LingyaMind-Dev-' + $verified.sourceCommit.Substring(0,7) + '-Setup.exe')
 $packages = @($portable,$setup | ForEach-Object { [ordered]@{ path=(Split-Path $_ -Leaf); bytes=(Get-Item -LiteralPath $_).Length; sha256=(Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash } })
-[ordered]@{ sourceCommit=$verified.sourceCommit; packagingCommit=$bundleCommit; compilerVersion='6.7.4'; packages=$packages; published=$false; installationValidated=$false } | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath (Join-Path $output '安装包校验.json') -Encoding utf8
-& $sync -CandidateDirectory $candidate -ValidationReport $ValidationReport | Out-Host
-Write-Output ([pscustomobject]@{ sourceCommit=$verified.sourceCommit; packages=$packages.Count; output=$output; published=$false })
+if ($PublicAuthFile) {
+    $result = & (Join-Path $PSScriptRoot '验证候选安装.ps1') -SetupFile $setup -PayloadDirectory $payload -TestRoot (Join-Path $candidate '安装验证') -PortableArchive $portable
+    if (-not $result.success) { throw '联网候选安装验证未通过，保留原开发版入口。' }
+}
+[ordered]@{ sourceCommit=$verified.sourceCommit; packagingCommit=$bundleCommit; compilerVersion='6.7.4'; packages=$packages; published=$false; bundledLogin=[bool]$PublicAuthFile; installationValidated=[bool]$PublicAuthFile } | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath (Join-Path $output '安装包校验.json') -Encoding utf8
+if (-not $SkipEntryUpdate) {
+    & $sync -CandidateDirectory $candidate -ValidationReport $ValidationReport | Out-Host
+}
+Write-Output ([pscustomobject]@{ sourceCommit=$verified.sourceCommit; packages=$packages.Count; output=$output; published=$false; bundledLogin=[bool]$PublicAuthFile })
