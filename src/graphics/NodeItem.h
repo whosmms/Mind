@@ -42,6 +42,8 @@ public:
   void setEditing(bool editing)
   {
       m_editing = editing;
+      if (m_addHandle)
+          m_addHandle->setVisible(m_editing || isSelected() || m_hovered);
       update();
   }
   QFont titleFont() const

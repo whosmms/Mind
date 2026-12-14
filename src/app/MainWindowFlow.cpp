@@ -939,6 +939,14 @@ void MainWindow::cancelFlowGesture()
     m_flowPendingNodeId.clear();
     m_flowDragEdgeId.clear();
     m_flowDragMoved = false;
+    // 鼠标从视口进入标题编辑框时，未提交的后继和连线仍属于预览工作表。
+    if (m_canvasTitleEdit && m_canvasTitleEdit->preview &&
+        m_canvasTitleEdit->sheetId == m_doc->project().activeSheetId)
+        if (const auto *preview = std::get_if<FlowSheet>(&*m_canvasTitleEdit->preview))
+        {
+            drawFlowEdges(*preview);
+            return;
+        }
     if (const auto *sheet = activeFlowSheet())
         drawFlowEdges(*sheet);
 }
@@ -1038,6 +1046,7 @@ bool MainWindow::handleFlowEvent(QObject *watched, QEvent *event)
         // 已选起点时，目标端口优先于覆盖在端口上的加号。
         if (addHandle && node && (m_flowPendingNodeId.isEmpty() || port.isEmpty()))
         {
+            m_flowPendingNodeId.clear();
             quickAddNode(node->nodeId());
             return true;
         }

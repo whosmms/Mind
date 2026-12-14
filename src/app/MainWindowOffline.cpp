@@ -910,6 +910,7 @@ void MainWindow::manageReviewCards(ID cardId, std::optional<ReviewScope> scope)
     auto *notice = new QLabel(QStringLiteral("来源变化需先更新或保留自定义；来源缺失可转独立卡片。"
                                              "卡片编辑可撤销，练习评分单独保存。"),
                               &dialog);
+    notice->setProperty("pageNotice", true);
     notice->setWordWrap(true);
     auto *page = new ReviewPage(&dialog);
     auto *error = new QLabel(&dialog);

@@ -310,6 +310,7 @@ TemplateGallery::TemplateGallery(bool allowStructure, QWidget *parent) : QDialog
         new QLabel(allowStructure ? QStringLiteral("或选择完整模板，插入新工作表，保留原有内容")
                                   : QStringLiteral("选择可编辑模板创建工程。所有模板均可使用"),
                    this);
+    caption->setProperty("pageNotice", true);
     caption->setWordWrap(true);
     layout->addWidget(caption);
     auto *search = new QLineEdit(this);

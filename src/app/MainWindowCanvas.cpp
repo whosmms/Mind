@@ -128,7 +128,7 @@ void MainWindow::beginCanvasTitle(TitleEditKind kind, const ID &nodeId,
             edit.preview = sheet;
     rebuildCanvas();
     if (auto *item = m_nodeItems.value(edit.previewId))
-        m_view->ensureVisible(item, 16, 16);
+        m_view->ensureVisible(item, qCeil(32 * m_view->transform().m11()) + 12, 16);
     auto *editor = new QPlainTextEdit(m_view->viewport());
     m_canvasTitleEditor = editor;
     editor->setObjectName("canvasTitleEditor");
@@ -163,7 +163,8 @@ void MainWindow::beginCanvasTitle(TitleEditKind kind, const ID &nodeId,
     editor->show();
     editor->setFocus(Qt::OtherFocusReason);
     editor->selectAll();
-    statusBar()->showMessage(QStringLiteral("按 Enter 确认，Shift+Enter 换行，Esc 取消"), 5000);
+    statusBar()->showMessage(QStringLiteral("点击外部或按 Enter 确认，点 + 继续添加，Esc 取消"),
+                             5000);
 }
 
 void MainWindow::placeCanvasTitleEditor()
@@ -204,8 +205,10 @@ void MainWindow::placeCanvasTitleEditor()
                                      bounds.width() + 3, height);
 }
 
-bool MainWindow::finishCanvasTitle(bool accept, bool focusCanvas)
+bool MainWindow::finishCanvasTitle(bool accept, bool focusCanvas, ID *createdId)
 {
+    if (createdId)
+        createdId->clear();
     if (!m_canvasTitleEdit || !m_canvasTitleEditor)
     {
         return true;
@@ -280,6 +283,8 @@ bool MainWindow::finishCanvasTitle(bool accept, bool focusCanvas)
     editor->hide();
     editor->deleteLater();
     rebuildCanvas();
+    if (createdId)
+        *createdId = created;
     if (!created.isEmpty() && (focusCanvas || m_selectedNodeId == edit.nodeId))
     {
         selectNewNode(created);
@@ -293,6 +298,31 @@ bool MainWindow::finishCanvasTitle(bool accept, bool focusCanvas)
 
 bool MainWindow::handleCanvasTitleEvent(QObject *watched, QEvent *event)
 {
+    if (m_canvasTitleEdit && watched == m_view->viewport() &&
+        event->type() == QEvent::MouseButtonPress)
+    {
+        // 在按下时先解析预览命中位置。提交会替换临时节点，旧图元和临时 ID 不能再用。
+        const auto *mouse = static_cast<QMouseEvent *>(event);
+        auto *hit = m_view->itemAt(mouse->position().toPoint());
+        auto *node = owner(hit);
+        const bool append = mouse->button() == Qt::LeftButton && node &&
+                            hit->data(0x21C5).isValid() &&
+                            node->nodeId() == m_canvasTitleEdit->previewId &&
+                            m_canvasTitleEdit->kind != TitleEditKind::Rename;
+        ID created;
+        if (!finishCanvasTitle(true, false, &created))
+        {
+            if (m_canvasTitleEditor)
+                m_canvasTitleEditor->setFocus();
+            return true;
+        }
+        if (append)
+        {
+            if (!created.isEmpty())
+                quickAddNode(created);
+            return true;
+        }
+    }
     if (watched != m_canvasTitleEditor || !m_canvasTitleEdit)
     {
         return false;
@@ -313,9 +343,7 @@ bool MainWindow::handleCanvasTitleEvent(QObject *watched, QEvent *event)
                 {
                     if (editor && editor == m_canvasTitleEditor && !editor->hasFocus())
                     {
-                        const bool accept = m_canvasTitleEdit->kind == TitleEditKind::Rename ||
-                                            editor->toPlainText() != m_canvasTitleEdit->initial;
-                        finishCanvasTitle(accept);
+                        finishCanvasTitle(true);
                     }
                 });
         }

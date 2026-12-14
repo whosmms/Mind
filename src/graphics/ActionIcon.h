@@ -58,5 +58,5 @@ enum class Glyph
     Cloud,
     Preferences
 };
-QIcon chromeIcon(Glyph glyph);
+QIcon chromeIcon(Glyph glyph, bool onDarkSurface = false);
 } // namespace lingya

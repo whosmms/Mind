@@ -194,6 +194,15 @@ std::variant<ID, AppError> FlowCommands::addSuccessor(const ID &sheetId, const I
                                   node.id = id;
                                   node.title = normalized;
                                   node.position = position;
+                                  const auto &source = target->nodes.constFind(sourceId).value();
+                                  // 只沿用可见边框。开始和结束的后继仍是普通处理节点。
+                                  if (source.style.shape &&
+                                      NodeShapes::isFlowBorder(*source.style.shape))
+                                      node.style.shape = source.style.shape;
+                                  else if (source.role == "start" || source.role == "end")
+                                      node.style.shape = NodeShapes::kCapsule;
+                                  else if (source.role == "decision" || source.role == "io")
+                                      node.role = source.role; // 菱形和平行四边形由节点类型决定。
                                   node.contentRevision = 1;
                                   target->nodes.insert(id, node);
                                   FlowEdge edge;

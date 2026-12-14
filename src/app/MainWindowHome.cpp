@@ -20,6 +20,7 @@
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QToolBar>
+#include <QToolButton>
 
 namespace lingya
 {
@@ -41,17 +42,28 @@ void MainWindow::buildHomePage()
     rail->setFloatable(false);
     rail->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
     rail->setIconSize(QSize(24, 24));
-    rail->addAction(home);
+    // 导航栏和浅色菜单复用同一命令，单独给深底按钮设置高对比图标。
+    const auto addNavigation = [rail](QAction *action, Glyph glyph)
+    {
+        rail->addAction(action);
+        auto *button = qobject_cast<QToolButton *>(rail->widgetForAction(action));
+        if (!button)
+            return;
+        const auto refresh = [button, glyph] { button->setIcon(chromeIcon(glyph, true)); };
+        QObject::connect(action, &QAction::changed, button, refresh);
+        refresh();
+    };
+    addNavigation(home, Glyph::Home);
     auto *outline = findChild<QDockWidget *>("outlineDock")->toggleViewAction();
     outline->setIcon(chromeIcon(Glyph::Outline));
     outline->setIconText(QStringLiteral("大纲"));
     outline->setToolTip(QStringLiteral("显示或收起主题大纲"));
-    rail->addAction(outline);
+    addNavigation(outline, Glyph::Outline);
     auto *properties = findChild<QDockWidget *>("propertyDock")->toggleViewAction();
     properties->setIcon(chromeIcon(Glyph::Panel));
     properties->setIconText(QStringLiteral("属性"));
     properties->setToolTip(QStringLiteral("显示或收起属性面板"));
-    rail->addAction(properties);
+    addNavigation(properties, Glyph::Panel);
     addToolBar(Qt::LeftToolBarArea, rail);
     connect(m_homePage, &HomePage::continueRequested, this, &MainWindow::returnFromHome);
     connect(m_homePage, &HomePage::preferencesRequested, this, &MainWindow::showPreferences);

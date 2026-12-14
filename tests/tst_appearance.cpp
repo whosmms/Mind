@@ -67,6 +67,10 @@ void TstAppearance::stylesUseBundledResource()
                lavender = AppearanceService::styleSheet("lavender"),
                projection = AppearanceService::styleSheet("projection");
     QVERIFY(!mint.isEmpty());
+    QVERIFY(mint.contains("#153F36"));
+    QVERIFY(mint.contains("#F7FFFA"));
+    QVERIFY(lavender.contains("#392D52"));
+    QVERIFY(AppearanceService::styleSheet("dark").contains("#102A26"));
     QVERIFY(AppearanceService::styleSheet("dark").contains("#18221F"));
     QVERIFY(AppearanceService::styleSheet("dark") != mint);
     QVERIFY(mint.contains("#247A62"));

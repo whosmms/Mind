@@ -191,6 +191,8 @@ private slots:
     void canvasKeyboardAndGestures();
     void inlineNotesAutosaveKeepsInvalidDraft();
     void freeTreeMouseAndPlus();
+    void canvasPlusKeepsNewNode_data();
+    void canvasPlusKeepsNewNode();
     void flowAutoRoutes_data();
     void flowAutoRoutes();
     void flowCurveFollowsDraggedNode();

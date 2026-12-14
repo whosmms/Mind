@@ -179,7 +179,7 @@ private:
     };
     void beginCanvasTitle(TitleEditKind kind, const ID &nodeId,
                           const std::optional<QPointF> &position = std::nullopt);
-    bool finishCanvasTitle(bool accept, bool focusCanvas = false);
+    bool finishCanvasTitle(bool accept, bool focusCanvas = false, ID *createdId = nullptr);
     bool handleCanvasTitleEvent(QObject *watched, QEvent *event);
     void placeCanvasTitleEditor();
     bool navigateCanvas(int key);

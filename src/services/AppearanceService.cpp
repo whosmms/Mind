@@ -130,6 +130,7 @@ QString styleSheet(const QString &theme)
                             QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark))
     {
         const QMap<QString, QString> palette{
+            {"#153F36", "#102A26"}, {"#184D3F", "#143831"}, {"#216A56", "#23594B"},
             {"#FFFFFF", "#202D2A"}, {"#F6F8F5", "#18221F"}, {"#243A34", "#E5F1EC"},
             {"#247A62", "#75CFAE"}, {"#DDE6DF", "#495D55"}, {"#DDF2E7", "#324E43"},
             {"#F0F7F2", "#273D34"}, {"#EDF6F0", "#293C34"}, {"#E8F4EA", "#30483D"},
