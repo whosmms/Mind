@@ -1,0 +1,85 @@
+{
+  "sourceCommit": "61764bf3af38f2613df8d3a30a4818dd810e9448",
+  "baseline": "bae3a2c430d5ec0921994a0b008838c687690c0f",
+  "targetedRegression": [
+    {
+      "case": "TstCommands::savedStateFollowsHistory",
+      "before": "FAIL",
+      "after": "PASS"
+    },
+    {
+      "case": "TstFlow::addEdgeRejectsIdenticalConnection",
+      "before": "FAIL",
+      "after": "PASS"
+    },
+    {
+      "case": "TstGanttView::consecutiveDaysEnterFromLeft",
+      "before": "FAIL",
+      "after": "PASS"
+    },
+    {
+      "case": "TstImport::freeMindReportsMissingIcons",
+      "before": "FAIL",
+      "after": "PASS"
+    },
+    {
+      "case": "TstOnlineAuth::bundledSignUpWithoutSetup",
+      "before": "FAIL",
+      "after": "PASS"
+    },
+    {
+      "case": "TstSearch::previewDistinguishesWhitespace",
+      "before": "FAIL",
+      "after": "PASS"
+    },
+    {
+      "case": "TstAiPanel::cancelShowsCanceled",
+      "before": "FAIL",
+      "after": "PASS"
+    }
+  ],
+  "nativeWindows": [
+    {
+      "name": "native-125",
+      "screenshots": 32,
+      "ui": "Totals: 17 passed, 0 failed, 0 skipped, 0 blacklisted, 5305ms",
+      "auth": "Totals: 4 passed, 0 failed, 0 skipped, 0 blacklisted, 337ms"
+    },
+    {
+      "name": "native-150",
+      "screenshots": 32,
+      "ui": "Totals: 17 passed, 0 failed, 0 skipped, 0 blacklisted, 5591ms",
+      "auth": "Totals: 4 passed, 0 failed, 0 skipped, 0 blacklisted, 363ms"
+    }
+  ],
+  "entryFiles": 22,
+  "installation": {
+    "success": true,
+    "installedFilesVerified": 192,
+    "portableFilesVerified": 192,
+    "blockedForeignDirectory": true,
+    "reinstallPreservedUnknownFile": true,
+    "uninstallPreservedUnknownFile": true
+  },
+  "packages": [
+    {
+      "path": "LingyaMind-Dev-61764bf-Portable.zip",
+      "bytes": 18489879,
+      "sha256": "E54E447DCF8A468A97C9D0C88B6B7BC7BDB1520FC524708DE33A27063CEE6934"
+    },
+    {
+      "path": "LingyaMind-Dev-61764bf-Setup.exe",
+      "bytes": 14914280,
+      "sha256": "AC4043AB6EBDFA801B1E0B916E75A1AD89660FEAEAA0C006B9BEAA33D061E3B2"
+    }
+  ],
+  "published": false,
+  "bundledLogin": true,
+  "archiveScan": {
+    "total": 192,
+    "nested": 425,
+    "loginConfigFiles": 1,
+    "unexpectedNames": 0,
+    "secretPatterns": 0
+  }
+}
