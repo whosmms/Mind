@@ -32,6 +32,7 @@
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QInputMethodEvent>
+#include <QRegularExpression>
 #include <QJsonDocument>
 #include <QKeyEvent>
 #include <QLabel>
@@ -442,6 +443,8 @@ MainWindow::MainWindow(QWidget *parent, OnlineAuthService *authService,
             {
                 m_onlineSession = true;
                 m_sessionUser = m_onlineAuth->localUserId();
+                if (m_startupBlank && !m_doc->isModified() && m_cloudOwner.isEmpty() && m_sync)
+                    m_cloudOwner = m_sync->cloudSpace();
                 updateSessionActions();
                 updateStatusLine();
             });
@@ -467,6 +470,24 @@ MainWindow::MainWindow(QWidget *parent, OnlineAuthService *authService,
                                                   "/online-auth.json"
                                             : QString());
     m_sync = new SyncService(m_sessionRoot, m_onlineAuth, this, syncTransport);
+    m_cloudTimer = new QTimer(this);
+    m_cloudTimer->setObjectName("cloudAutoSave");
+    m_cloudTimer->setSingleShot(true);
+    m_cloudTimer->setInterval(5000);
+    connect(m_cloudTimer, &QTimer::timeout, this,
+            [this]
+            {
+                if (!m_doc->isModified() || m_cloudOwner.isEmpty() ||
+                    m_cloudOwner != m_sync->cloudSpace())
+                    return;
+                if (m_confirmingDiscard)
+                {
+                    m_cloudTimer->start();
+                    return;
+                }
+                // 只提交已进入文档的命令，不强制结束组词或提交正在输入的标题。
+                saveCloudProject();
+            });
     connect(m_sync, &SyncService::stateChanged, this, &MainWindow::updateStatusLine);
     QTimer::singleShot(0, m_onlineAuth, &OnlineAuthService::restore);
     m_recoveryTimer = new QTimer(this);
@@ -475,6 +496,7 @@ MainWindow::MainWindow(QWidget *parent, OnlineAuthService *authService,
     m_recoveryTimer->start();
 
     loadNewDocument(ProjectFactory::createMindmap(QStringLiteral("未命名导图")));
+    m_startupBlank = true;
 
     // 启动发现快照先预览，由用户决定采用（规范§11.3）；延后到事件循环，
     // 命令行打开（main.cpp在show前调用openFile）完成后窗口已装配再询问
@@ -511,23 +533,37 @@ void MainWindow::buildMenus() {
     fileMenu->addAction(QStringLiteral("新建(&N)"), QKeySequence::New, this,
                         &MainWindow::newProject)->setObjectName(QStringLiteral("newProject"));
     fileMenu
-        ->addAction(QStringLiteral("打开(&O)"), QKeySequence::Open, this,
+        ->addAction(QStringLiteral("打开云端工程(&O)"), QKeySequence::Open, this,
                     &MainWindow::openProject)
         ->setObjectName(QStringLiteral("openProject"));
+    fileMenu->addAction(QStringLiteral("打开本地工程"), this, &MainWindow::openLocalProject)
+        ->setObjectName("openLocalProject");
     fileMenu->addAction(QStringLiteral("导入导图"), this, &MainWindow::importMindMap)
         ->setObjectName(QStringLiteral("importMindMap"));
     fileMenu
-        ->addAction(QStringLiteral("保存(&S)"), QKeySequence::Save, this,
+        ->addAction(QStringLiteral("保存到云端(&S)"), QKeySequence::Save, this,
                     [this] { saveProject(false); })
         ->setObjectName(QStringLiteral("saveProject"));
-    fileMenu->addAction(QStringLiteral("另存为(&A)"), QKeySequence::SaveAs, this,
-                        [this] { saveProject(true); });
-    fileMenu->addAction(QStringLiteral("本机版本历史"), this, &MainWindow::showVersionHistory)
+    fileMenu->addAction(QStringLiteral("重命名工程"), this, &MainWindow::renameProject)
+        ->setObjectName("renameProject");
+    fileMenu
+        ->addAction(QStringLiteral("另存为云端副本"), this,
+                    [this]
+                    {
+                        if (finishCanvasTitle(true) && commitAllInlineNotes())
+                            saveCloudProject(true);
+                    })
+        ->setObjectName("saveCloudCopy");
+    fileMenu
+        ->addAction(QStringLiteral("导出工程到本地(&A)"), QKeySequence::SaveAs, this,
+                    [this] { saveProject(true); })
+        ->setObjectName("exportLocalProject");
+    fileMenu->addAction(QStringLiteral("待上传工程"), this, &MainWindow::showPendingProjects)
+        ->setObjectName("pendingCloudProjects");
+    fileMenu->addAction(QStringLiteral("版本历史"), this, &MainWindow::showVersionHistory)
         ->setObjectName("versionHistory");
-    fileMenu->addAction(QStringLiteral("启用云同步或补同步"), this, &MainWindow::enableCloudSync)
+    fileMenu->addAction(QStringLiteral("重试云端上传"), this, &MainWindow::enableCloudSync)
         ->setObjectName("enableCloudSync");
-    fileMenu->addAction(QStringLiteral("云端工程"), this, &MainWindow::showCloudProjects)
-        ->setObjectName("showCloudProjects");
     fileMenu->addAction(QStringLiteral("云同步服务设置"), this, &MainWindow::configureCloudSync)
         ->setObjectName("configureCloudSync");
     m_onlineAccountAction =
@@ -805,6 +841,7 @@ bool MainWindow::adoptRecoverySnapshot(const RecoveryService::SnapshotInfo& info
                    std::get<AppError>(applied).message);
         return false;
     }
+    resetCloudProject();
     // 采用只写入内存，不清理磁盘副本；否则另存前再次崩溃会失去恢复保障。
     // 采用后的内容尚未落盘（快照≠正式保存），此刻崩溃仍须可再次恢复；
     // 30秒定时写盘与最新快照字节比对去重，不会产生重复；另存成功或用户放弃时才清理
@@ -813,6 +850,12 @@ bool MainWindow::adoptRecoverySnapshot(const RecoveryService::SnapshotInfo& info
 }
 
 void MainWindow::writeRecoverySnapshot() {
+    if (!m_cloudOwner.isEmpty())
+    {
+        if (!m_confirmingDiscard && m_doc->isModified() && m_cloudOwner == m_sync->cloudSpace())
+            saveCloudProject();
+        return;
+    }
     // 干净状态无需快照：磁盘已有正式文件或工程刚打开未编辑（快照保护的是未保存工作）
     if (!m_doc->isModified() || m_doc->project().id.isEmpty()) return;
     const auto result = RecoveryService::writeSnapshot(m_recoveryRoot, m_doc->project());
@@ -1396,10 +1439,16 @@ void MainWindow::newProject() {
     if (!confirmDiscard()) return;
     m_filePath.clear();
     m_fileStamp.reset();   // 新建工程无已加载文件戳（§11.3）
-    loadNewDocument(ProjectFactory::createMindmap(QStringLiteral("未命名导图")));
+    loadNewDocument(ProjectFactory::createMindmap(QStringLiteral("未命名导图")), m_onlineSession);
+    beginCloudProject();
 }
 
 void MainWindow::openProject() {
+    showCloudProjects();
+}
+
+void MainWindow::openLocalProject()
+{
     if (!confirmDiscard()) return;
     // 取消文件对话框是正常结果（规范§8）
     const QString path = QFileDialog::getOpenFileName(
@@ -1517,39 +1566,78 @@ bool MainWindow::importMindMapFile(const QString &path)
     return true;
 }
 
-bool MainWindow::saveProject(bool saveAs) {
+bool MainWindow::saveProject(bool saveAs)
+{
     if (!finishCanvasTitle(true) || !commitAllInlineNotes())
         return false;
-    // 登录态：只命名、不选路径，保存到当前用户专有文件夹（D-M2-02）
-    if (!m_sessionUser.isEmpty()) {
-        QString name;
-        if (!saveAs && !m_filePath.isEmpty() &&
-            UserFileService::classify(activeSessionRoot(), m_sessionUser, m_filePath) ==
-                UserFileService::Access::Own)
-        {
-            return saveProjectTo(m_filePath);   // 原位保存确切路径，保留完整文件名与文件戳
-        }
-        else
-        {
-            const QString fallback =
-                m_historyCopy          ? QStringLiteral("历史副本 - %1").arg(m_doc->project().title)
-                : m_filePath.isEmpty() ? m_doc->project().title
-                                       : QFileInfo(m_filePath).fileName();
-            bool ok = false;
-            name = QInputDialog::getText(this, QStringLiteral("保存到我的文件"),
-                                         QStringLiteral("文件名称："), QLineEdit::Normal,
-                                         fallback, &ok);
-            if (!ok) return false;   // 取消是正常结果
-        }
-        return saveProjectToOwned(name);
+    if (!saveAs)
+    {
+        if (!m_onlineSession)
+            showOnlineAccount();
+        if (!m_onlineSession)
+            return false;
+        if (m_sync->origin().isEmpty())
+            configureCloudSync();
+        return saveCloudProject();
     }
-    QString path = m_filePath;
-    if (saveAs || path.isEmpty()) {
-        path = QFileDialog::getSaveFileName(this, QStringLiteral("另存为"), QString(),
-                                            QStringLiteral("灵芽思维工程 (*.lingya)"));
-        if (path.isEmpty()) return false;   // 取消是正常结果，不算失败
+    QFileDialog dialog(this, QStringLiteral("导出工程到本地"), {},
+                       QStringLiteral("灵芽思维工程 (*.lingya)"));
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setDefaultSuffix("lingya");
+    dialog.selectFile(QString(m_doc->project().title)
+                          .replace(QRegularExpression(QStringLiteral(R"([\\/:*?"<>|\r\n])")),
+                                   QStringLiteral("_")) +
+                      ".lingya");
+    if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty())
+        return false;
+    return exportProjectTo(dialog.selectedFiles().first());
+}
+
+bool MainWindow::exportProjectTo(const QString &path)
+{
+    if (path.isEmpty() || !finishCanvasTitle(true) || !commitAllInlineNotes())
+        return false;
+    const auto target = path.endsWith(".lingya", Qt::CaseInsensitive) ? path : path + ".lingya";
+    const QFileInfo info(target);
+    if (info.isSymLink() || info.isJunction() || m_sync->binding(target, {}) ||
+        (!m_sessionUser.isEmpty() &&
+         UserFileService::classify(activeSessionRoot(), m_sessionUser, target) ==
+             UserFileService::Access::Others))
+    {
+        statusBar()->showMessage(QStringLiteral("请为导出副本选择其他位置或文件名。"), 8000);
+        return false;
     }
-    return saveProjectTo(path);
+    if (m_historyCopy && info.exists())
+    {
+        statusBar()->showMessage(QStringLiteral("请为历史副本选择新的文件名。"), 8000);
+        return false;
+    }
+    // 导出不会向云端排队，也不会把云工程切换为本地文件。
+    const auto result = !m_filePath.isEmpty() && m_fileStamp &&
+                                SyncStore::pathKey(target) == SyncStore::pathKey(m_filePath)
+                            ? FileService::save(target, m_doc->project(), *m_fileStamp)
+                            : FileService::save(target, m_doc->project());
+    if (const auto *error = std::get_if<AppError>(&result))
+    {
+        showNotice(this, QMessageBox::Critical, QStringLiteral("导出失败"), error->message);
+        return false;
+    }
+    if (m_cloudOwner.isEmpty())
+    {
+        m_filePath = target;
+        m_fileStamp.reset();
+        const auto stamp = FileService::stamp(target);
+        if (const auto *saved = std::get_if<FileService::FileStamp>(&stamp))
+            m_fileStamp = *saved;
+        m_doc->setClean();
+        m_historyCopy = false;
+        m_startupBlank = false;
+        m_lastBackupAt.reset();
+        RecoveryService::clear(m_recoveryRoot, m_doc->project().id);
+        m_doc->notifyChanged();
+    }
+    statusBar()->showMessage(QStringLiteral("已导出本地副本 · ") + info.fileName(), 6000);
+    return true;
 }
 
 bool MainWindow::saveProjectTo(const QString& path) {
@@ -1590,6 +1678,7 @@ bool MainWindow::saveProjectTo(const QString& path) {
 
 void MainWindow::finishFormalSave(const QString &path, const QString &syncError)
 {
+    resetCloudProject();
     m_filePath = path;
     m_syncSaveError = syncError;
     m_doc->setClean();
@@ -1620,14 +1709,13 @@ void MainWindow::recordSavedVersion(const QString &path)
 
 void MainWindow::showVersionHistory()
 {
-    const auto path = m_filePath;
-    const auto projectId = m_doc->project().id;
-    if (path.isEmpty())
+    if (m_filePath.isEmpty())
     {
-        showNotice(this, QMessageBox::Information, QStringLiteral("本机版本历史"),
-                   QStringLiteral("请先保存工程。之后可以在这里查看每次保存的版本。"));
+        showCloudProjects();
         return;
     }
+    const auto path = m_filePath;
+    const auto projectId = m_doc->project().id;
     const auto listed = FileService::listVersions(path, projectId);
     if (const auto *error = std::get_if<AppError>(&listed))
     {
@@ -1859,7 +1947,7 @@ void MainWindow::rebuildRecentMenu() {
     refreshHomePage();
     if (m_recentMenu == nullptr) return;
     m_recentMenu->clear();
-    const QVector<QString> recents = SettingsService::recentFiles();
+    const QVector<QString> recents = visibleRecentFiles();
     if (recents.isEmpty()) {
         // 空状态给出文字说明而非仅禁用（统一规范§14）
         QAction* empty = m_recentMenu->addAction(QStringLiteral("（暂无最近文件）"));
@@ -1904,6 +1992,7 @@ QString MainWindow::currentRootTitle() const {
 }
 
 bool MainWindow::confirmDiscard() {
+    const QScopedValueRollback<bool> confirming(m_confirmingDiscard, true);
     if (m_canvasTitlePreedit)
         return false;
     const bool readyToSave = finishCanvasTitle(true) && commitAllInlineNotes();
@@ -1916,11 +2005,15 @@ bool MainWindow::confirmDiscard() {
         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
     question.button(QMessageBox::Save)->setText(QStringLiteral("保存"));
     question.button(QMessageBox::Save)->setEnabled(readyToSave);
+    auto *exportButton = question.addButton(QStringLiteral("导出到本地"), QMessageBox::ActionRole);
+    exportButton->setEnabled(readyToSave);
     question.button(QMessageBox::Discard)->setText(QStringLiteral("放弃修改"));
     question.button(QMessageBox::Cancel)->setText(QStringLiteral("取消"));
     question.setDefaultButton(QMessageBox::Cancel);
     question.setEscapeButton(QMessageBox::Cancel);
     question.exec();
+    if (question.clickedButton() == exportButton)
+        return saveProject(true);
     const auto choice = question.standardButton(question.clickedButton());
     if (choice == QMessageBox::Save) return saveProject(false);
     if (choice == QMessageBox::Discard) {
@@ -1934,6 +2027,7 @@ bool MainWindow::confirmDiscard() {
 
 void MainWindow::loadNewDocument(Project project, bool needsSave)
 {
+    resetCloudProject();
     finishCanvasTitle(false);
     m_inlineNotesDrafts.clear();
     returnFromHome();
@@ -2539,6 +2633,12 @@ void MainWindow::addFishboneEdges(const TreeSheet &display)
 }
 
 void MainWindow::onDocumentChanged() {
+    if (m_doc->isModified())
+    {
+        m_startupBlank = false;
+        if (m_cloudTimer && !m_cloudOwner.isEmpty() && m_cloudOwner == m_sync->cloudSpace())
+            m_cloudTimer->start();
+    }
     m_dragNodeId.clear();
     m_treeDragOrigins.clear();
     m_dragImageId.clear();
@@ -2605,13 +2705,17 @@ void MainWindow::onDocumentChanged() {
 void MainWindow::updateStatusLine() {
     if (m_homeVisible)
     {
-        statusBar()->showMessage(QStringLiteral("首页 · 当前工程保留，选择模板或打开本地工程"));
+        statusBar()->showMessage(m_onlineSession
+                                     ? QStringLiteral("首页 · 新建工程自动保存到云端")
+                                     : QStringLiteral("首页 · 登录后可保存到云端，也可导出到本地"));
         updateEditorChrome();
         return;
     }
-    const QString state = m_doc->isModified() ? QStringLiteral("已修改")
-                                              : (m_filePath.isEmpty() ? QStringLiteral("尚未保存")
-                                                                      : QStringLiteral("已保存"));
+    const QString state =
+        m_doc->isModified() ? QStringLiteral("已修改")
+        : !m_cloudRef.key.isEmpty()
+            ? cloudStatus()
+            : (m_filePath.isEmpty() ? QStringLiteral("尚未保存") : QStringLiteral("已保存"));
     const TreeSheet *sheet = activeTreeSheet();
     const bool ganttDisplayed = m_centralStack->currentIndex() == 1;
     const bool selectedOutsideFilter =
@@ -2661,7 +2765,8 @@ void MainWindow::updateStatusLine() {
         line += QStringLiteral(" · 布局失败：%1").arg(m_canvasError);
     if (!m_editorNote.isEmpty())
         line += QStringLiteral(" · ") + m_editorNote;
-    const auto syncStatus = cloudStatus();
+    const auto syncStatus =
+        (m_cloudRef.key.isEmpty() || m_doc->isModified()) ? cloudStatus() : QString();
     if (!syncStatus.isEmpty())
         line += QStringLiteral(" · ") + syncStatus;
     if (!m_sessionUser.isEmpty())
@@ -2726,6 +2831,8 @@ QString MainWindow::sessionUserName() const {
 }
 
 bool MainWindow::saveProjectToOwned(const QString& name) {
+    if (m_onlineSession)
+        return false;
     if (!finishCanvasTitle(true) || !commitAllInlineNotes())
         return false;
     if (m_sessionUser.isEmpty()) {
@@ -2844,8 +2951,8 @@ void MainWindow::updateSessionActions() {
     if (m_loginAction != nullptr) m_loginAction->setVisible(!loggedIn);
     if (m_logoutAction != nullptr) m_logoutAction->setVisible(loggedIn);
     if (m_ownedFilesAction != nullptr) {
-        m_ownedFilesAction->setVisible(loggedIn);
-        m_ownedFilesAction->setEnabled(loggedIn);
+        m_ownedFilesAction->setVisible(loggedIn && !m_onlineSession);
+        m_ownedFilesAction->setEnabled(loggedIn && !m_onlineSession);
     }
 }
 

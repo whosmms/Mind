@@ -128,8 +128,11 @@ void MainWindow::showPreferences()
     help->setOpenExternalLinks(false);
     help->setMarkdown(QStringLiteral(
         "# 灵芽思维\n\n让思考更清晰，让想法自然生长。\n\n"
-        "## 快速开始\n\n从首页选择导图、鱼骨、流程或甘特模板，或打开本地工程。编辑完成后保存为 "
-        "`.lingya`。\n\n"
+        "## 快速开始\n\n登录后从首页选择模板，新工程自动保存到云端。Ctrl+S 立即保存，"
+        "Ctrl+O 打开云端工程。等到显示「已保存到云端」再换设备。断网时可从「文件 → "
+        "待上传工程」找回待传内容。\n\n"
+        "需要本地副本时，按 Ctrl+Shift+S 选择位置并导出 `.lingya`。已有文件可从「文件 → "
+        "打开本地工程」打开，按 Ctrl+S 后才会保存到云端。\n\n"
         "## 编辑与查找\n\n默认 F2 改名，Tab 新增子主题，Enter 新增同级，Delete 删除，Ctrl+Z "
         "撤销，Ctrl+Y 重做。大纲与画布同步；Ctrl+F "
         "搜索标题、备注和任务。快捷键可在本页修改。\n\n"

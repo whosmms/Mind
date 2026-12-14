@@ -92,7 +92,7 @@ void MainWindow::refreshHomePage()
     if (!m_homePage)
         return;
     m_homePage->setRecentFiles(
-        SettingsService::recentFiles(), SettingsService::pinnedRecentFiles(),
+        visibleRecentFiles(), SettingsService::pinnedRecentFiles(),
         [this](const QString &path)
         {
             // 首页只自动渲染公有工程。账号专有工程保留通用缩略图。
@@ -134,9 +134,10 @@ void MainWindow::showHomePage()
             if (name.isEmpty() || name == "showHomePage" || name == "newProject" ||
                 name == "openProject" || name == "importMindMap" || name == "saveProject" ||
                 name == "showPreferences" || name == "showCommandSearch" ||
-                name == "showCloudProjects" || name == "configureCloudSync" ||
-                sproutActions.contains(action) || name == "onlineAccount" ||
-                name == "onlineAccountSettings")
+                name == "configureCloudSync" || name == "pendingCloudProjects" ||
+                name == "openLocalProject" || name == "exportLocalProject" ||
+                name == "enableCloudSync" || sproutActions.contains(action) ||
+                name == "onlineAccount" || name == "onlineAccountSettings")
                 continue;
             m_homeActionStates.append({QPointer<QAction>(action), action->isEnabled()});
             action->setEnabled(false);
@@ -210,7 +211,8 @@ void MainWindow::createFromHome(const QString &kind)
     }
     m_filePath.clear();
     m_fileStamp.reset();
-    loadNewDocument(std::move(next));
+    loadNewDocument(std::move(next), m_onlineSession);
+    beginCloudProject();
     fitCanvas();
 }
 void MainWindow::showTemplates(bool insertSheet)

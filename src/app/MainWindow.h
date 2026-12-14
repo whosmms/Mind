@@ -4,6 +4,7 @@
 #include "services/ExportService.h"
 #include "services/FileService.h"
 #include "services/RecoveryService.h"
+#include "services/SyncService.h"
 #include <QMainWindow>
 #include <QPointer>
 #include <QSet>
@@ -110,7 +111,8 @@ public:
 
     // 将当前活动工作表根节点改名为title（对话框入口与测试共用）；失败返回false并保持原值
     bool renameRootTo(const QString& title);
-    // 保存到指定路径（另存为对话框入口与测试共用）；失败返回false并保持脏状态
+    // 兼容旧版本地文件操作。导出副本不改变云端保存目标。
+    bool exportProjectTo(const QString &path);
     bool saveProjectTo(const QString& path);
     // 当前活动工作表根节点标题（测试与后续大纲视图共用）
     QString currentRootTitle() const;
@@ -166,6 +168,8 @@ private:
     void openRecentFile(const QString& path);
     void newProject();
     void openProject();
+    void openLocalProject();
+    QVector<QString> visibleRecentFiles() const;
     void importMindMap();
     bool importMindMapFile(const QString &path);
     bool saveProject(bool saveAs);
@@ -222,6 +226,11 @@ private:
     void configureCloudSync();
     void enableCloudSync();
     void showCloudProjects();
+    void showPendingProjects();
+    void beginCloudProject();
+    bool saveCloudProject(bool copy = false);
+    void resetCloudProject();
+    void renameProject();
     QString cloudStatus();
     void chooseNodeImage(const ID &nodeId);
     void insertCanvasImage(const QPointF &position);
@@ -417,6 +426,11 @@ private:
     QString m_sessionRoot;                  // 会话根目录（账号库+users/；测试可注入）
     OnlineAuthService *m_onlineAuth = nullptr;
     SyncService *m_sync = nullptr;
+    SyncService::CloudRef m_cloudRef;
+    QString m_cloudOwner;
+    QTimer *m_cloudTimer = nullptr;
+    bool m_confirmingDiscard = false;
+    bool m_startupBlank = false;
     QString m_syncSaveError;
     bool m_onlineSession = false;
     QAction *m_onlineAccountAction = nullptr;

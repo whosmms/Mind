@@ -60,10 +60,9 @@ OnlineAccountDialog::OnlineAccountDialog(OnlineAuthService *service, QWidget *pa
                              this);
     title->setObjectName("onlineAuthTitle");
     layout->addWidget(title);
-    auto *intro =
-        new QLabel(settings ? QStringLiteral("供维护者设置已有的账号服务适配器。")
-                            : QStringLiteral("使用邮箱登录、注册或找回密码。工程文件保存在本机。"),
-                   this);
+    auto *intro = new QLabel(settings ? QStringLiteral("供维护者设置已有的账号服务适配器。")
+                                      : QStringLiteral("登录后，新建工程将自动保存到云端。"),
+                             this);
     intro->setObjectName("onlineAuthIntro");
     intro->setWordWrap(true);
     layout->addWidget(intro);
@@ -125,10 +124,11 @@ OnlineAccountDialog::OnlineAccountDialog(OnlineAuthService *service, QWidget *pa
     }
     else if (service->loggedIn())
     {
-        auto *identity = new QLabel(
-            QStringLiteral("已登录：%1\n本机文件区：%2/users/%3")
-                .arg(service->email(), service->localFilesRoot(), service->localUserId()),
-            this);
+        intro->setText(QStringLiteral(
+            "新建工程自动保存到云端。需要本地副本时，请选择「文件 → 导出工程到本地」。"));
+        auto *identity = new QLabel(service->email(), this);
+        identity->setObjectName("onlineAccountEmail");
+        identity->setProperty("pageNotice", true);
         identity->setTextFormat(Qt::PlainText);
         identity->setWordWrap(true);
         layout->addWidget(identity);
@@ -156,7 +156,7 @@ OnlineAccountDialog::OnlineAccountDialog(OnlineAuthService *service, QWidget *pa
                     intro->setText(
                         page == 1   ? QStringLiteral("使用邮箱注册，收到验证码后即可登录。")
                         : page == 2 ? QStringLiteral("向注册邮箱发送验证码，再设置新密码。")
-                                    : QStringLiteral("使用邮箱登录，工程仍可在本机离线保存。"));
+                                    : QStringLiteral("登录后，新建工程将自动保存到云端。"));
                 });
         layout->addWidget(tabs, 1);
         QList<QPushButton *> requests;

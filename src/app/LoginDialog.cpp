@@ -21,8 +21,7 @@ LoginDialog::LoginDialog(const QString &sessionRoot, QWidget *parent)
     resize(460, 300);
 
     auto *intro =
-        new QLabel(QStringLiteral("本地账号：账号信息只保存在本机，不联网。登录后保存只需命名，"
-                                  "文件存入你的专有文件夹，并可从“我的文件”打开。"),
+        new QLabel(QStringLiteral("旧版账号可打开过去的本机工程。请先导出副本，或退出后登录联网账号保存到云端。"),
                    this);
     intro->setWordWrap(true);
 
